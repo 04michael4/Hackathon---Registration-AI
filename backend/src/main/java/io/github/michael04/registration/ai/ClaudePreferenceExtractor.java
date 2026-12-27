@@ -9,7 +9,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Real extraction with Claude ({@code AI_PROVIDER=claude}). Sends the system prompt plus the student's
+ * Real extraction with a model: Claude ({@code AI_PROVIDER=claude}) or Gemini ({@code AI_PROVIDER=gemini}),
+ * depending on the gateway. Sends the system prompt plus the student's
  * text, and converts the structured reply to {@link RawPreferences}; course resolution and validation
  * then happen in {@link PreferenceAssembler} exactly as for the dummy.
  *
@@ -43,10 +44,10 @@ public final class ClaudePreferenceExtractor implements PreferenceExtractor, Aut
 					return reply.extraction().toRawPreferences();
 				}
 				case REFUSED -> {
-					log.warn("Claude declined the extraction request ({})", reply.detail());
+					log.warn("AI declined the extraction request ({})", reply.detail());
 					throw new AiOutputInvalidException("AI declined to process this request");
 				}
-				case TRUNCATED, MALFORMED -> log.warn("Claude extraction attempt {}/{} unusable: {}", attempt, MAX_ATTEMPTS,
+				case TRUNCATED, MALFORMED -> log.warn("AI extraction attempt {}/{} unusable: {}", attempt, MAX_ATTEMPTS,
 						reply.detail());
 			}
 		}

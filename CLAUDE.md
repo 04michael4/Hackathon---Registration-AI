@@ -31,6 +31,7 @@ AI-assisted course registration and schedule optimization for Lehigh University 
 | Database | PostgreSQL | Authoritative read-only JDBC catalogs are implemented; database mode needs DB_URL and DB_USERNAME. |
 | Frontend | Next.js 16 + React 19 + strict TypeScript + Tailwind CSS 4 | Semester APIs integrated; explicit demo mode retains the prototype; degree/advisor remain sample data |
 | AI | Anthropic Claude via the official Java SDK `com.anthropic:anthropic-java` **2.71.0** (pinned) | Added; used only in `ai/`. It brings its own Jackson 2.x (`com.fasterxml.jackson.*`), next to Boot's Jackson 3. Don't mix their mappers. |
+| AI (free tier) | Google's open model Gemma 4 (`gemma-4-26b-a4b-it`) through the Gemini API, over the JDK HTTP client, no SDK | `AI_PROVIDER=gemini`; `GeminiClient` is the only class that calls it. |
 | Tests | JUnit 5, Spring Boot test slices, MockMvc | |
 
 Adding any other dependency or framework needs a reason tied to code in the same PR, and a mention in the PR description. Don't add dependencies speculatively.

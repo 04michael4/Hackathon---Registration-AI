@@ -30,7 +30,6 @@
 .api-search-control .button { height: 35px; min-height: 35px; padding: 0 14px; font-size: 12px; }
 .api-search .api-subject-label { font-size: 10px; }
 .api-subject-label input { height: 45px; }
-.api-planner .catalog-note { margin: 8px 0 0; font-size: 11px; color: var(--theme-muted); }
 .api-search-dropdown { position: absolute; z-index: 25; top: 100%; left: 0; right: 0; margin-top: 12px; padding: 14px; border: 1px solid var(--theme-muted); border-radius: 12px; background: white; box-shadow: 0 16px 28px #30251e18; max-height: 520px; overflow: auto; }
 .api-search-dropdown > .api-row { color: var(--theme-muted); font-size: 11px; }
 .api-close { border: 0; background: transparent; color: var(--theme-muted); font-size: 22px; padding: 0 5px; }
@@ -39,28 +38,11 @@
 .api-course-results article > .api-row > strong { color: var(--theme-accent, #a87923); font-size: 11px; }
 .api-course-results h3 { font-size: 14px; }.api-course-results .button { padding: 0 10px; height: 33px; font-size: 11px; }
 .api-search-pages button { border: 1px solid var(--theme-line); padding: 5px 10px; background: white; border-radius: 6px; }
-.api-schedule-workspace.schedule-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 18px; border-top: 1px solid var(--theme-line); padding-top: 16px; margin-top: 14px; overflow: visible; align-items: start; }
+.api-schedule-workspace.schedule-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; border-top: 1px solid var(--theme-line); padding-top: 16px; margin-top: 14px; overflow: visible; align-items: start; }
 .api-calendar-column.schedule-calendar-column { min-width: 0; display: block; overflow: visible; }
-.api-course-sidebar { min-width: 0; overflow: visible; }
-.api-course-sidebar > .course-list-panel { padding: 14px; border: 1px solid var(--theme-line); border-radius: 10px; }
-.api-course-sidebar .course-list-tools { margin: 12px 0; }.api-course-sidebar .course-list-tools input { width: 100%; }
-.api-course-sidebar .course-list-key { display: flex; margin: 10px 0; font-size: 11px; gap: 14px; }
-.api-course-sidebar .course-list-key span { display: flex; align-items: center; gap: 5px; }
-.api-sidebar-courses { display: flex; flex-direction: column; gap: 8px; max-height: 440px; overflow: auto; }
-.api-sidebar-card { padding: 10px; border: 1px solid var(--theme-line); border-radius: 10px; background: var(--theme-surface); font-size: 12px; }
-.api-sidebar-card > .api-row:first-child { justify-content: start; gap: 8px; }
-.api-course-title { display: block; border: 0; background: transparent; padding: 6px 0; text-align: left; font: 600 13px/1.4 'DM Sans', sans-serif; color: var(--theme-ink); }
-.api-sidebar-card .button { min-height: 28px; height: 28px; padding: 0 8px; font-size: 10px; }
-.api-sidebar-card select { font-size: 10px; padding: 5px; }
-.api-sidebar-card .catalog-prediction { font-size: 10px; margin: 5px 0 10px; }
-.api-sidebar-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
-.api-sidebar-actions .button { width: 100%; font-size: 12px; min-height: 36px; }
 .api-plan-panel { padding: 20px; border: 1px solid var(--theme-line); background: var(--theme-white); border-radius: 14px; min-width: 0; }
 .api-plan-panel .intelligence-heading { margin-bottom: 14px; border-bottom: 1px solid var(--theme-line); padding-bottom: 14px; }
 .api-plan-panel .intelligence-heading strong { font-size: 19px; }.api-plan-panel .intelligence-heading small { display: block; font-size: 12px; margin-top: 4px; color: var(--theme-muted); }
-.api-ai { margin-bottom: 20px; border-bottom: 1px solid var(--theme-line); padding-bottom: 20px; }
-.api-ai textarea { width: 100%; min-height: 90px; margin: 8px 0; }.api-ai p { font-size: 12px; color: var(--theme-muted); }
-.api-ai pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; font-size: 11px; }
 .api-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
 .api-planner details { margin: 12px 0; }.api-planner summary { cursor: pointer; font-weight: 600; font-size: 12px; }
 .api-day-options { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }.api-day-options label { flex-direction: row; align-items: center; font-size: 10px; }
@@ -80,7 +62,7 @@
 .api-calendar-hour { position: absolute; top: calc(var(--hour) * var(--calendar-hour)); width: var(--calendar-gutter); height: var(--calendar-hour); padding: 5px 10px 0 0; text-align: right; font-size: 11px; font-weight: 600; background: var(--theme-surface); color: var(--theme-muted); border-right: 1px solid var(--theme-line); }
 .api-calendar-event { position: absolute; left: calc(var(--calendar-gutter) + var(--event-day) * ((100% - var(--calendar-gutter)) / var(--calendar-days)) + 3px); width: calc((100% - var(--calendar-gutter)) / var(--calendar-days) - 6px); top: calc(var(--event-top) * var(--calendar-hour)); height: calc(var(--event-height) * var(--calendar-hour)); min-height: 22px; padding: 0; border: 0; border-left: 4px solid var(--theme-brown); border-radius: 6px; background: var(--theme-tint); color: var(--theme-ink); overflow: hidden; text-align: left; font-size: 11px; display: flex; flex-direction: column; }
 .api-calendar-event strong { color: var(--theme-brown); }.api-calendar-event span, .api-calendar-event small { display: block; }
-.api-calendar-event[draggable="true"], .api-course-results article[draggable="true"], .api-sidebar-card[draggable="true"] { cursor: grab; }
+.api-calendar-event[draggable="true"], .api-course-results article[draggable="true"] { cursor: grab; }
 .api-calendar-ghost { position: absolute; z-index: 2; left: calc(var(--calendar-gutter) + var(--event-day) * ((100% - var(--calendar-gutter)) / var(--calendar-days)) + var(--lane, 0) * ((100% - var(--calendar-gutter)) / var(--calendar-days) / var(--lanes, 1)) + 3px); width: calc((100% - var(--calendar-gutter)) / var(--calendar-days) / var(--lanes, 1) - 6px); top: calc(var(--event-top) * var(--calendar-hour)); height: calc(var(--event-height) * var(--calendar-hour)); min-height: 22px; padding: 7px; border: 2px dashed var(--theme-brown); border-radius: 6px; background: color-mix(in srgb, var(--theme-white) 82%, transparent); color: var(--theme-brown); overflow: hidden; font-size: 11px; }
 .api-calendar-ghost span, .api-calendar-ghost small { display: block; }
 .api-week.is-drop-target .api-calendar-scroll { outline: 2px dashed var(--theme-brown); outline-offset: 2px; }
@@ -102,8 +84,7 @@
   .api-degree-term .degree-term-heading h3 { padding-right: 24px; }
 }
 @media(max-width: 1200px) { .api-planner-columns.is-assistant-open { grid-template-columns: minmax(0,1fr); }.api-plan-panel { grid-row: 1; }.api-planner-columns.is-assistant-open .api-plan-panel { max-height: 65vh; overflow: auto; } }
-@media(max-width: 900px) { .api-schedule-workspace.schedule-workspace { grid-template-columns: minmax(0,1fr); }.api-course-sidebar { max-height: 440px; }.api-sidebar-courses { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }.api-course-sidebar > .course-list-panel { padding: 12px; } }
-@media(max-width: 600px) { .api-semester-main.manual-planner { padding: 12px; }.api-search { grid-template-columns: minmax(0,1fr); gap: 7px; }.api-search .api-subject-label { flex-direction: row; align-items: center; justify-content: start; gap: 8px; }.api-subject-label input { height: 29px; width: 130px; font-size: 10px; }.api-course-results { grid-template-columns: 1fr; }.api-sidebar-courses { grid-template-columns: 1fr; }.api-week .schedule-tools { gap: 4px; }.api-week .schedule-tools .button { padding: 0 8px; height: 32px; font-size: 11px; }.api-calendar-days strong { font-size: 9px; }.api-term-label select { max-width: 205px; font-size: 12px; } }
+@media(max-width: 600px) { .api-semester-main.manual-planner { padding: 12px; }.api-search { grid-template-columns: minmax(0,1fr); gap: 7px; }.api-search .api-subject-label { flex-direction: row; align-items: center; justify-content: start; gap: 8px; }.api-subject-label input { height: 29px; width: 130px; font-size: 10px; }.api-course-results { grid-template-columns: 1fr; }.api-week .schedule-tools { gap: 4px; }.api-week .schedule-tools .button { padding: 0 8px; height: 32px; font-size: 11px; }.api-calendar-days strong { font-size: 9px; }.api-term-label select { max-width: 205px; font-size: 12px; } }
 
 /* Calendar block: open button, remove (X) top-right, difficulty badge bottom-right. */
 .api-event-open { flex: 0 0 auto; height: calc(100% - 18px); min-height: 0; width: 100%; padding: 6px 24px 0 7px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; overflow: hidden; cursor: inherit; }
@@ -197,12 +178,44 @@
 .rating-chart-tooltip small { color: var(--theme-muted); }
 .rating-chart-table { margin-top: 6px; font-size: 11px; }.rating-chart-table table { border-collapse: collapse; margin-top: 6px; }
 .rating-chart-table th, .rating-chart-table td { padding: 3px 10px 3px 0; text-align: left; border-bottom: 1px solid var(--theme-line); }
-.api-clear { font-size: 11px !important; min-height: 28px !important; opacity: 0.8; }
 .api-clear-confirm { border: 1px solid var(--theme-line); border-radius: 8px; padding: 10px; font-size: 12px; }
 .api-clear-confirm p { margin: 0 0 8px; }
 .api-save-note { color: var(--theme-brown); font-size: 12px; font-weight: 600; align-self: center; }
-.api-ai-result { margin-top: 12px; font-size: 12px; }
-.api-ai-result b { display: block; margin-top: 8px; }
-.api-ai-result ul { margin: 4px 0 0; padding-left: 18px; }
 .api-explanation { border-left: 3px solid var(--theme-brown); padding-left: 12px; }
-.api-suggest-why { display: block; font-size: 11px; color: var(--theme-muted); margin: 2px 0 6px; }
+/* The planner's AI chat, at the top of the planning panel. */
+.syllo-chat { margin-bottom: 20px; border-bottom: 1px solid var(--theme-line); padding-bottom: 16px; }
+.syllo-chat-log { position: relative; min-height: 120px; max-height: min(560px, 60vh); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 2px; }
+.syllo-chat-log > div { max-width: 92%; padding: 9px 12px; border-radius: 10px; }
+.syllo-chat-log p { margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.syllo-chat-log .from-student { align-self: flex-end; background: var(--theme-brown); color: var(--theme-white); }
+.syllo-chat-log .from-syllo { align-self: flex-start; border: 1px solid var(--theme-line); }
+.syllo-chat-log .syllo-chat-hint { color: var(--theme-muted); }
+.syllo-chat-log .syllo-chat-error { color: var(--rating-low); }
+.syllo-chat-log .syllo-option-breaks { margin-top: 10px; color: var(--rating-low); font-size: 13px; font-weight: 700; }
+.syllo-option { margin-top: 10px; padding: 10px; border: 1px solid var(--theme-line); border-radius: 8px; background: var(--theme-tint); line-height: 1.4; }
+.syllo-option header { display: flex; justify-content: space-between; gap: 8px; color: var(--theme-muted); font-size: 12px; }
+.syllo-option div { margin-top: 8px; padding-left: 10px; border-left: 3px solid var(--theme-brown); }
+.syllo-option div span { font-size: 14px; white-space: nowrap; }
+.syllo-option div span { display: block; }
+.syllo-option > button { width: 100%; min-height: 40px; margin-top: 10px; }
+.syllo-chat form { display: flex; gap: 8px; margin: 12px 0 8px; }
+.syllo-chat textarea { flex: 1; min-width: 0; resize: vertical; padding: 8px; border: 1px solid var(--theme-line); border-radius: 8px; font: inherit; font-size: 14px; }
+.syllo-chat form button, .syllo-option > button { padding: 0 14px; border: 0; border-radius: 8px; background: var(--theme-brown); color: var(--theme-white); font-weight: 700; cursor: pointer; }
+.syllo-course-name { display: block; padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; font-weight: 700; text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.syllo-course-card { position: fixed; z-index: 1000; width: 280px; padding: 14px; border: 1px solid var(--theme-line); border-radius: 12px; background: var(--theme-white); color: var(--theme-ink); box-shadow: 0 10px 30px rgb(0 0 0 / 18%); font-size: 13px; line-height: 1.45; pointer-events: none; }
+.syllo-course-card strong { display: block; font-size: 15px; }
+.syllo-course-card p { margin: 8px 0 0; color: var(--theme-muted); }
+.syllo-course-card div { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--theme-line); }
+.syllo-course-card div > * { display: block; }
+.syllo-course-card b { font-size: 14px; }
+.syllo-course-card small { color: var(--theme-muted); font-size: 11px; }
+.syllo-course-card .syllo-rating { color: var(--theme-brown); font-size: 20px; font-weight: 700; }
+.syllo-chat button:disabled { opacity: 0.55; cursor: default; }
+.syllo-chat small { display: block; color: var(--theme-muted); font-size: 11px; line-height: 1.4; }
+.syllo-chat :focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 2px; }
+
+.api-unplaced { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; font-size: 13px; }
+.api-unplaced-course { display: inline-flex; align-items: center; border: 1px solid var(--theme-line); border-radius: 99px; background: var(--theme-tint); }
+.api-unplaced-course button { min-height: 32px; padding: 0 10px; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; }
+.api-unplaced-course button + button { padding-left: 0; }
+.api-preferences-fold .api-generate { width: 100%; margin-top: 12px; }

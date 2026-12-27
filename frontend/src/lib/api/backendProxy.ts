@@ -8,7 +8,7 @@ function problem(request: Request, status: number, detail: string) {
 export async function proxyBackend(request: Request, segments: string[], backendUrl: string | undefined): Promise<Response> {
   const route = segments.join("/");
   const get = request.method === "GET" && (route === "terms" || route === "courses" || /^courses\/[A-Z]+-\d+(?:-\d+)?$/.test(route));
-  const post = request.method === "POST" && ["schedules/generate", "schedules/check", "schedules/suggest-electives", "schedules/explain", "preferences/extract"].includes(route);
+  const post = request.method === "POST" && ["schedules/generate", "schedules/check", "schedules/suggest-electives", "schedules/explain", "preferences/extract", "chat"].includes(route);
   if (!get && !post) return problem(request, 404, "Not found");
   if (!backendUrl) return problem(request, 503, "Backend is not configured. Set BACKEND_URL and restart the frontend.");
   try {
@@ -27,7 +27,7 @@ export async function proxyBackend(request: Request, segments: string[], backend
       if (new TextEncoder().encode(body).length > 65_536) return problem(request, 413, "The request is too large.");
       try { JSON.parse(body); } catch { return problem(request, 400, "The request must contain valid JSON."); }
     }
-    const response = await fetch(url, { method: request.method, body, cache: "no-store", redirect: "error", headers: { Accept: "application/json", ...(post ? { "Content-Type": "application/json" } : {}) }, signal: AbortSignal.any([request.signal, AbortSignal.timeout(post && (route === "preferences/extract" || route === "schedules/explain") ? 60_000 : 30_000)]) });
+    const response = await fetch(url, { method: request.method, body, cache: "no-store", redirect: "error", headers: { Accept: "application/json", ...(post ? { "Content-Type": "application/json" } : {}) }, signal: AbortSignal.any([request.signal, AbortSignal.timeout(post && ["preferences/extract", "schedules/explain", "chat"].includes(route) ? 60_000 : 30_000)]) });
     const headers: Record<string, string> = { ...privateHeaders };
     const requestId = response.headers.get("X-Request-Id");
     if (requestId) headers["X-Request-Id"] = requestId;

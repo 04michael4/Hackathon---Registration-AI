@@ -65,7 +65,7 @@ try {
   check(await evaluate("document.body.dataset.activeScreen==='planner'"), "Degree calendar opens the matching weekly plan");
   await search("ENGL-001"); await clickText("Add to next semester", '[data-api-course="ENGL-001"]');
   await setInput('[name="minCredits"]', "7"); await setInput('[name="maxCredits"]', "7"); await setInput('[name="maxResults"]', "2");
-  await evaluate("document.querySelector('[aria-label=\"Close Intelligent Planning\"]').click()");
+  await evaluate("document.querySelector('[aria-label=\"Close Syllo AI\"]').click()");
   await generate(); await waitFor("document.querySelectorAll('[data-schedule-rank]').length===2", "two real solver alternatives");
   const result = await evaluate("window.__apiResponses.find(r=>r.url.includes('/generate')&&r.status===200).body");
   check(result.schedules.length === 2 && result.schedules.every(s => s.totalCredits === 7 && s.overload === false), "Real solver returns two 7-credit alternatives");

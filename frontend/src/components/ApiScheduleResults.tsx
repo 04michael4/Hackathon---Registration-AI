@@ -3,6 +3,7 @@ import { useRef, useState, type DragEvent, type ReactNode } from "react";
 import { DAYS, type Day, type GenerateResponse, type Schedule, type ScheduleSection } from "@/lib/api/types";
 import type { SectionDifficulty } from "@/lib/difficulty";
 import { overlapLanes } from "@/lib/sectionPackages";
+import { shortClock } from "@/lib/scheduleRules";
 
 export function ScheduleFacts({ schedule }: Readonly<{ schedule: Omit<Schedule, "rank"> }>) {
   return <div className="api-schedule-facts"><strong>{schedule.totalCredits} credits</strong><span>Solver score: {schedule.score} / 100</span><span>{schedule.overload ? "Overload — approval may be required" : "Within the standard 18-credit limit"}</span>
@@ -71,7 +72,7 @@ export function ApiWeekCalendar({ sections, onDrop, onCourseDrop, onRemove, onRe
           <button type="button" className="api-event-open" aria-label={`${name}. Open course details`} onClick={() => onOpenCourse?.(section.courseId)}
             onFocus={() => { if (interactive) onSectionHover?.(section); }} onBlur={() => { if (interactive) onSectionHover?.(null); }}
             onKeyDown={e => { if (interactive && onSectionMenu && (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) { e.preventDefault(); const box = e.currentTarget.getBoundingClientRect(); onSectionMenu(section, box.left + 12, box.top + 12); } }}>
-            <strong>{section.courseId} · {section.sectionCode}</strong> <span>{meeting.start}–{meeting.end}</span><small>CRN {section.crn}{meeting.location ? ` · ${meeting.location}` : ""}</small>
+            <strong>{section.courseId.replace("-", "")}</strong> <span>{shortClock(meeting.start)}~{shortClock(meeting.end)}</span>{meeting.location && meeting.location !== "TBA" && <small>{meeting.location}</small>}
           </button>
           {interactive && onRemoveCourse && <button type="button" className="api-event-remove" aria-label={`Remove ${section.courseId} from the calendar`} title={`Remove ${section.courseId}`} onClick={() => onRemoveCourse(section)}>×</button>}
           {difficultyFor && <DifficultyBadge difficulty={difficulty} />}
@@ -81,7 +82,7 @@ export function ApiWeekCalendar({ sections, onDrop, onCourseDrop, onRemove, onRe
         onDragEnter={() => { if (ghost.droppable) onGhostEnter?.(ghost); }}
         onDragOver={e => { if (ghost.droppable && (e.dataTransfer.types.includes(SECTION_DRAG_TYPE) || e.dataTransfer.types.includes(COURSE_DRAG_TYPE))) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } }}
         onDrop={e => { if (!ghost.droppable) return; e.preventDefault(); e.stopPropagation(); setDropping(false); onGhostDrop?.(ghost); }}>
-        <div className="api-ghost-text"><strong>{ghost.componentType.charAt(0)}{ghost.componentType.slice(1).toLowerCase()} {ghost.sectionCode}</strong> <span>{meeting.start}–{meeting.end}</span>
+        <div className="api-ghost-text"><strong>{ghost.componentType.charAt(0)}{ghost.componentType.slice(1).toLowerCase()}</strong> <span>{shortClock(meeting.start)}~{shortClock(meeting.end)}</span>
           {ghost.overlaps && ghost.overlaps.length > 0 && <small className="api-ghost-conflict">Overlaps {ghost.overlaps.join(", ")}</small>}{ghost.note && <small className="api-ghost-note">{ghost.note}</small>}
           {ghost.instructors.length > 0 && <small className="api-ghost-people">{ghost.instructors.join(", ")}</small>}</div><DifficultyBadge difficulty={ghost.difficulty} /></div>)}
     </div></div>;
@@ -98,10 +99,11 @@ export function ApiWeekCalendar({ sections, onDrop, onCourseDrop, onRemove, onRe
       else if (crn.trim() && crn.length <= 100) onDrop?.(crn);
     }}>
     <div className="manual-schedule-heading"><div className="schedule-title"><h2>My schedule</h2><p className="sem-credit-meter"><strong>{totalCredits}</strong> credits</p></div><div className="schedule-tools">{toolbar}<button type="button" className="button quiet sem-expand-calendar" aria-label="Expand calendar" onClick={() => dialog.current?.showModal()}>View bigger ↗</button></div></div>
-    {difficultyFor && <p className="difficulty-legend"><span>Number in each class: predicted difficulty, 1–10, from professor ratings</span><span className="difficulty-badge is-easy">1–3</span><span className="difficulty-badge is-moderate">4–6</span><span className="difficulty-badge is-hard">7–10</span><span className="difficulty-badge is-none">N/A no rating</span><span>Point at a class or course to see where it can go; right-click a class to swap.</span></p>}
+    {difficultyFor && <p className="difficulty-legend"><span>Difficulty</span><span className="difficulty-badge is-easy">1–3</span><span className="difficulty-badge is-moderate">4–6</span><span className="difficulty-badge is-hard">7–10</span><span className="difficulty-badge is-none">N/A</span></p>}
     <div className="api-calendar-scroll">{grid(visibleDays, true)}</div>
-    {!sections.length && <p>Generate a schedule, drag a course from the course list onto the calendar, or add sections from course details.</p>}
-    <ul className="api-section-list">{sections.map(section => <li key={section.crn}><span><strong>{section.courseId} · {section.sectionCode}</strong> — {section.title} · CRN {section.crn} · {section.credits} credits{!section.meetings.length && <em> · TBA / arranged / asynchronous — no scheduled meetings provided</em>}</span>{onRemove && <button type="button" onClick={() => onRemove(section.crn)} aria-label={`Remove CRN ${section.crn}`}>Remove</button>}</li>)}</ul>
+    {!sections.length && <p>Tell Syllo AI what you want to take, or search for a course and add it.</p>}
+    {sections.filter(s => !s.meetings.length).map(s => <p key={s.crn}><strong>{s.courseId.replace("-", "")}</strong> {s.title}: no set meeting time</p>)}
+    {sections.length > 0 && <details className="api-crns"><summary>CRNs for registration</summary><ul className="api-section-list">{sections.map(section => <li key={section.crn}><span><strong>{section.courseId} · {section.sectionCode}</strong> — {section.title} · CRN {section.crn} · {section.credits} credits{!section.meetings.length && <em> · TBA / arranged / asynchronous — no scheduled meetings provided</em>}</span>{onRemove && <button type="button" onClick={() => onRemove(section.crn)} aria-label={`Remove CRN ${section.crn}`}>Remove</button>}</li>)}</ul></details>}
     <dialog className="api-calendar-dialog" ref={dialog}><div className="api-dialog-bar"><button type="button" className="api-dialog-close" aria-label="Close expanded calendar" onClick={() => dialog.current?.close()}>×</button></div><div className="api-calendar-scroll">{grid(DAYS, false)}</div></dialog>
   </section>;
 }

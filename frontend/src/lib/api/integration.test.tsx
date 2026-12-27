@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, requestJson } from "./httpClient";
 import { proxyBackend } from "./backendProxy";
-import { buildGenerateRequest, defaultForm, generateSchedules, validGeneration, validPreferences } from "./scheduleClient";
+import { askCourseChat, buildGenerateRequest, defaultForm, generateSchedules, validGeneration, validPreferences } from "./scheduleClient";
 import { ApiWeekCalendar, ScheduleAlternatives, ScheduleFacts } from "../../components/ApiScheduleResults";
 import { ApiPreferences } from "../../components/ApiPreferences";
 import { ErrorNotice } from "../../components/ConnectedPlanner";
@@ -113,5 +113,29 @@ describe("actual schedule presentation", () => {
     const error = new ApiError("Correct preferences", 400, [{ field: "maxCredits", message: "At most 21" }]);
     expect(renderToStaticMarkup(createElement(ErrorNotice, { error }))).toContain("At most 21");
     expect(renderToStaticMarkup(createElement(ApiPreferences, { value: defaultForm, onChange: () => {}, errors: error.errors }))).toContain('aria-invalid="true"');
+  });
+});
+
+describe("course chat", () => {
+  it("sends at most 11 messages starting with the student and rejects an empty reply", async () => {
+    const messages = Array.from({ length: 13 }, (_, i) => ({ role: i % 2 ? "ASSISTANT" as const : "USER" as const, text: `m${i}` }));
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ reply: "CSE 017 meets Monday." })).mockResolvedValueOnce(Response.json({ reply: "" })); vi.stubGlobal("fetch", fetcher);
+    expect((await askCourseChat("2027-SPRING", messages)).reply).toBe("CSE 017 meets Monday.");
+    expect(fetcher.mock.calls[0][0]).toBe("/api/backend/chat");
+    const sent = JSON.parse(fetcher.mock.calls[0][1].body).messages;
+    expect(sent).toHaveLength(11); expect(sent[0]).toEqual({ role: "USER", text: "m2" });
+    await expect(askCourseChat("2027-SPRING", messages.slice(0, 2))).rejects.toThrow(ApiError);
+  });
+  it("passes on a plan request and rejects a malformed one", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ reply: "Looking.", planRequest: "CSE 109 before noon" })).mockResolvedValueOnce(Response.json({ reply: "Looking.", planRequest: 5 })));
+    const question = [{ role: "USER" as const, text: "CSE 109 before noon" }];
+    expect((await askCourseChat("2027-SPRING", question)).planRequest).toBe("CSE 109 before noon");
+    await expect(askCourseChat("2027-SPRING", question)).rejects.toThrow(ApiError);
+  });
+  it("is allowed through the backend proxy as POST only", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ reply: "ok" })));
+    const post = new Request("http://localhost/api/backend/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    expect((await proxyBackend(post, ["chat"], "http://localhost:8080")).status).toBe(200);
+    expect((await proxyBackend(new Request("http://localhost/api/backend/chat"), ["chat"], "http://localhost:8080")).status).toBe(404);
   });
 });
