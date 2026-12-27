@@ -56,46 +56,6 @@ export function savePlan(plan: Omit<SavedPlan, "id" | "savedAt">, storage: PlanS
 
 export const courseLabel = (courseId: string) => courseId.replace("-", " ");
 
-export interface Suggested { [courseId: string]: { reason: string; qualifying?: string | null; fitsRules?: boolean; named?: boolean } }
-
-/**
- * What the AI found goes to the Course List as Available; nothing here touches the plan. Courses the student named, and
- * courses the catalog search matched to an interest, are listed newest first, once each, and never ones already planned.
- */
-export function mergeSuggestions(current: Suggested, preferences: SchedulePreferences, found: CourseSuggestion[], planned: Selection): Suggested {
-  const fresh: Suggested = {}, hasRules = preferences.hardConstraints.blockedTimes.length > 0;
-  const named = [...preferences.hardConstraints.requiredCourseIds, ...(preferences.softPreferences?.optionalCourseIds?.value ?? [])];
-  for (const id of named) if (!planned[id]) fresh[id] = { reason: "You asked for this course.", named: true };
-  for (const course of found) if (!planned[course.courseId] && !fresh[course.courseId]) fresh[course.courseId] = { reason: course.reason, qualifying: course.qualifying ?? null, fitsRules: hasRules };
-  const older = Object.fromEntries(Object.entries(current).filter(([id]) => !fresh[id]));
-  return { ...fresh, ...older };
-}
-
-/**
- * The choice Auto-fill hands to the scheduling engine: what is already planned stays; courses the student named become required;
- * interest suggestions become optional (the engine places as many as fit, up to 10). If nothing is required yet, the best-ranked
- * course is, because a schedule needs at least one. The engine, not this function, decides what fits.
- */
-export function autoFillSelection(selected: Selection, suggested: Suggested): Selection {
-  const next: Selection = { ...selected };
-  let optional = Object.values(next).filter(role => role === "optional").length;
-  for (const [id, course] of Object.entries(suggested)) {
-    if (next[id]) continue;
-    if (course.named) next[id] = "required";
-    else if (optional < 10) { next[id] = "optional"; optional++; }
-  }
-  if (!Object.values(next).includes("required")) {
-    const first = Object.keys(next)[0];
-    if (first) next[first] = "required";
-  }
-  return next;
-}
-
-/** After Auto-fill: the courses the engine actually placed become part of the plan; the rest return to Available. */
-export function keepPlaced(selection: Selection, placedCourseIds: Set<string>): Selection {
-  return Object.fromEntries(Object.entries(selection).filter(([id, role]) => role === "required" || placedCourseIds.has(id)).map(([id]) => [id, "required" as const]));
-}
-
 /** Why Generate found nothing, in words, when the cause is visible from the credits alone; otherwise the usual hard-rule causes. */
 export function emptyResultReason(input: { requiredIds: string[]; credits: Record<string, number | undefined>; minCredits: number; maxCredits: number }): { text: string; lowerMinimumTo: number | null } {
   const known = input.requiredIds.map(id => input.credits[id]);
@@ -107,18 +67,20 @@ export function emptyResultReason(input: { requiredIds: string[]; credits: Recor
   return { text: "No combination of sections satisfies every requirement. Possible causes: two required courses meet at the same time, a blocked time rules out every section, or the credit range cannot be met. Remove a course or change a blocked time, then generate again. Your plan was not changed.", lowerMinimumTo: null };
 }
 
-const clock = (value: string) => {
+export const clock = (value: string) => {
   const [h, m] = value.split(":").map(Number);
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 };
 const dayName = (day: string) => day.charAt(0) + day.slice(1).toLowerCase();
-const shortDays = (days: string[]) => days.length === 5 && ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"].every(d => days.includes(d)) ? "Every weekday" : days.map(d => dayName(d).slice(0, 3)).join("/");
+export const shortDays = (days: string[]) => days.length === 5 && ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"].every(d => days.includes(d)) ? "Every weekday" : days.map(d => dayName(d).slice(0, 3)).join("/");
 const WEEKDAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"];
 
 /** `attention` is what the student must act on (unmatched names, nothing found); `notes` is how the AI read the request. Defaults are neither. */
 export interface ExtractionSummary { required: string[]; optional: string[]; requirements: string[]; preferences: string[]; notes: string[]; attention: string[] }
 
 const DEFAULT_CREDITS = /^Credit range not mentioned/;
+/** False when the credit range is only the default. */
+export const creditsMentioned = (warnings: string[]) => !warnings.some(w => DEFAULT_CREDITS.test(w));
 const NEEDS_ACTION = /^(No course|Ignored|Requested|Minimum|More than|No required)/;
 
 /** A plain-language account of what the AI understood. Hard rules (blocked times, credits) are kept apart from ranking wishes. */

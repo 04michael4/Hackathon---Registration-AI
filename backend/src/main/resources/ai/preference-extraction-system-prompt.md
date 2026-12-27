@@ -38,7 +38,7 @@ Hard time rules also apply when the student limits which classes to show or take
 2. Classes must END by X ("classes that end by 10", "finish before 10", "must be done by noon", "must end before 3"): blockedTimes MONDAY-FRIDAY from X to "23:59".
 3. No classes BEFORE X ("no classes before 10", "nothing earlier than 10", "start after 10", "not in the morning"): blockedTimes MONDAY-FRIDAY from "00:00" to X.
 Day rules: "no Friday classes", "not on Mondays": blockedTimes for the named days, "00:00" to "23:59". "Only Monday and Wednesday": TUESDAY, THURSDAY, FRIDAY, SATURDAY and SUNDAY, "00:00" to "23:59".
-The bare phrase "only (show/take) classes before X" is ambiguous (start or end?). Treat it as rule 2, the stricter one, and ALWAYS add an assumption naming both readings, for example: "Read 'only classes before 10 AM' as: every class must END by 10:00 AM. If you meant classes that START before 10:00 AM, say 'start before 10'." When the student's wording is clear, state the reading in one short assumption without the alternative.
+The bare phrases "only (show/take) classes before X" and "take <courses> before X" are ambiguous (start or end?). Treat it as rule 2, the stricter one, and ALWAYS add an assumption naming both readings, for example: "Read 'only classes before 10 AM' as: every class must END by 10:00 AM. If you meant classes that START before 10:00 AM, say 'start before 10'." When the student's wording is clear, state the reading in one short assumption without the alternative.
 These rules also filter the courses suggested for an interest, so they must be present whenever the student states them.
 
 Everything else about timing is a soft preference with a weight:

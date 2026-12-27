@@ -137,17 +137,17 @@ try {
       await waitFor("document.querySelector('[data-api-planner]')", "development API planner");
       check(await evaluate("getComputedStyle(document.querySelector('.api-planner-columns')).display==='grid'"), "API planner stylesheet loaded in development");
       check(await evaluate("getComputedStyle(document.querySelector('.planner-layout > .manual-planner')).display==='none'"), "API mode hides the prototype planner");
-      check(await evaluate("document.querySelector('.api-plan-panel').hidden"), "Planning preferences start collapsed");
+      check(await evaluate("document.querySelector('.api-plan-panel').hidden===innerWidth<=1200"), "Syllo AI starts open on wide screens only");
       check(await evaluate("document.querySelector('#syllo-ai-toggle').checkVisibility()"), "Original header AI button remains visible");
       for (const [width, height] of [[1440,900], [800,700], [390,844]]) {
         await screenshot(`semester-api-${width}.png`, width, height);
         check(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"), `${width}: restored semester layout fits viewport`);
         check(await evaluate("document.querySelector('.api-week').checkVisibility()"), `${width}: calendar remains in the main workspace`);
-        if (width === 1440) check(await evaluate("document.querySelector('.api-calendar-column').getBoundingClientRect().right<=document.querySelector('.api-course-sidebar').getBoundingClientRect().left"), "Calendar is left of the course list");
       }
+      await evaluate("document.querySelector('.api-plan-panel').hidden||document.querySelector('[aria-label=\"Close Syllo AI\"]').click()"); await pause(50);
       await evaluate("document.querySelector('#syllo-ai-toggle').click()");
       check(await evaluate("!document.querySelector('.api-plan-panel').hidden&&document.querySelector('#syllo-ai-toggle').getAttribute('aria-expanded')==='true'"), "Header button opens actual API preferences");
-      await evaluate("document.querySelector('[aria-label=\"Close Intelligent Planning\"]').click()");
+      await evaluate("document.querySelector('[aria-label=\"Close Syllo AI\"]').click()");
       check(await evaluate("document.querySelector('.api-plan-panel').hidden"), "Planning assistant closes again");
     } else {
       check(await evaluate("document.querySelectorAll('.course-list-card').length>0"), "Development planner renders courses");

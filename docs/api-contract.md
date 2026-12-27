@@ -284,6 +284,7 @@ The endpoint, validation, course-name resolution and error codes all work, and t
 | `none` (default) | Returns `503`, so the frontend shows the manual form |
 | `dummy` | Ignores the text and returns the example below, so you can build the frontend without an API key |
 | `claude` | Real extraction with Claude (model from `ANTHROPIC_MODEL`, default `claude-haiku-5-5`). Without `ANTHROPIC_API_KEY`, returns `503`; it never falls back to dummy output. |
+| `gemini` | Same extraction, checks and error codes through the Gemini API (model from `GEMINI_MODEL`, default `gemma-4-26b-a4b-it`, Google's open Gemma 4). Without `GEMINI_API_KEY`, returns `503`. |
 
 **Errors** are RFC 9457 Problem Details from the shared `common.GlobalExceptionHandler` (see [Error responses](#error-responses)). They use `application/problem+json`, `type`/`status`/`detail`/`instance`, and a `requestId` that matches the `X-Request-Id` header. This was verified by full-application integration tests on `integrate/ai-into-pre-main`, using fake providers only.
 
@@ -513,7 +514,7 @@ curl -X POST http://localhost:8080/api/schedules/generate \
 
 `term`, a list (possibly empty) of at most 100 nonblank `crns`, and valid `preferences` are required. Preference validation reuses the generation rules (including ten optional entries). The service reloads sections from the requested term, normalizes duplicate CRNs, and uses the native `SelectionChecker` to reject unknown, conflicting or incomplete selections with 422 **before an AI call**. Only reloaded catalog facts and engine-computed totals/scores are sent to the provider.
 
-Explanations require `AI_PROVIDER=claude` and a configured key. In `none` or development `dummy` mode this route returns 503; it never fabricates a production explanation. Malformed structured output is retried once, then 502. Refusals are final, provider errors use endpoint 5's safe status mapping, and no provider text is exposed in errors. The public response remains exactly `{ explanation, highlights }`.
+Explanations require `AI_PROVIDER=gemini` or `claude` and a configured key. In `none` or development `dummy` mode this route returns 503; it never fabricates a production explanation. Malformed structured output is retried once, then 502. Refusals are final, provider errors use endpoint 5's safe status mapping, and no provider text is exposed in errors. The public response remains exactly `{ explanation, highlights }`.
 
 ---
 
@@ -566,6 +567,22 @@ Explanations require `AI_PROVIDER=claude` and a configured key. In `none` or dev
 
 ---
 
+## 10. `POST /api/chat`
+
+Answers a course question from the catalog of one term. Questions need `AI_PROVIDER=gemini` and `GEMINI_API_KEY`. Without any configured AI provider: `503`.
+
+```json
+{ "term": "2027-SPRING", "messages": [{ "role": "USER", "text": "Which CSE courses don't meet on Friday?" }] }
+```
+
+Response: `{ "reply": "..." }` (plain text). The server stores no conversation: send 1-11 messages, oldest first, starting and ending with `USER` (the others are `ASSISTANT`), each at most 4,000 characters. `400` for an invalid body, `422` for an unknown term or a wrong message order, and `429`/`502`/`503` as in endpoint 5.
+
+When the student wants to take courses ("CSE 109 and MATH 205 before 12pm"), the response also has `planRequest`: the complete request, at most 2,000 characters. It is omitted otherwise. Send it to endpoint 5, then send those preferences to endpoint 6 for the options; the chat itself never picks sections. With `AI_PROVIDER=claude` or `dummy`, every message comes back as a `planRequest` and questions are not answered.
+
+Each request reads the catalog and gives the model course titles, credits, lecture times and predicted ratings, plus sections and conditions of the courses in question. Instructor names are not sent. Questions that find, filter or rank courses are different: the model only fills in a search form, and the backend filters, sorts and writes the list (first 8 matches, with the total and the filters it applied). For other answers, course codes in the reply that are not in that data are named in a note at its end. Clock times and course titles are compared with the catalog: on a mismatch the model is asked once more, and a second mismatch adds a note. Days, ratings and other claims are **not** checked, so treat the reply as help, not as an authoritative answer.
+
+---
+
 ## Demo-only endpoints (not part of the contract)
 
 With `CATALOG_SOURCE=demo` (a local, feature-flagged Spring 2027 demo catalog; see README section 4b) the backend also serves `GET /api/demo/offerings`,
@@ -577,6 +594,9 @@ demo catalog), and are not a commitment: they may change or disappear after the 
 
 | Date | Change | By |
 |---|---|---|
+| 2026-12-26 | **Contract change (additive).** Endpoint 10 response gains optional `planRequest` for requests to take courses. | Claude Code for Michael |
+| 2026-12-26 | **Contract change (additive).** New endpoint 10, `POST /api/chat`: course questions answered from the catalog. | Claude Code for Michael |
+| 2026-12-26 | `AI_PROVIDER=gemini` added for endpoint 5 and `/api/schedules/explain`. No request, response or error shape changed. | Claude Code for Michael |
 | 2026-10-18 | **Contract change (additive).** `hardConstraints` gains optional `latestStart` (`HH:mm`, omitted when unset): every class must **begin** before it and may end later. It is separate from `blockedTimes`, which forbid any overlap: "no classes before 10" is a blocked 00:00-10:00, "every class must end by 10" is a blocked 10:00-23:59 (Mon-Fri), and "classes that start before 10" is `latestStart: "10:00"`. Enforced by the scheduling engine (generate, check, electives, explain) and by interest-suggestion filtering. The ambiguous phrase "only classes before X" is read as "must end by X" and the response `warnings` state both readings. | Claude Code for the demo branch |
 | 2026-10-18 | **Contract change (additive).** `suggestions[]` items gain nullable `qualifying`: one real section combination (lecture plus a linked lab/recitation) that fits the student's hard time rules, e.g. `Lecture 010 Mon/Wed 10:45–12:00`. When `hardConstraints.blockedTimes` exist, an interest suggestion is returned only if such a combination exists (sections with no meetings, closed sections and combinations that overlap themselves never count); related courses held back are reported in `warnings`, the rules are never relaxed, and the full catalog stays available through course search. Suggestions are ranked by title relevance (a whole-phrase title match first), at most 10, ties by course ID. The "No required courses were identified" warning is no longer added for interest requests. | Claude Code for the demo branch |
 | 2026-10-18 | **Contract change (additive).** `POST /api/preferences/extract` response gains `suggestions`: `[{ courseId, title, credits, reason }]`. When the student states an interest ("data science") instead of a course, Claude only supplies search keywords; the backend matches them against the connected catalog (course code, title, and description where available) for the requested term and returns real courses only, with a reason naming the words that matched. A topic with no match adds a warning instead of a guess. Suggestions are never added to a plan: the frontend lists them as Available. | Claude Code for the demo branch |

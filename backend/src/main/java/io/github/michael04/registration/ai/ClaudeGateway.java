@@ -3,7 +3,7 @@ package io.github.michael04.registration.ai;
 import io.github.michael04.registration.common.AiUnavailableException;
 
 /**
- * The single place that talks to the Anthropic SDK. Keeps SDK types out of the extraction logic,
+ * The boundary to the AI provider ({@link AnthropicClaudeGateway} or {@link GeminiGateway}). Keeps provider types out of the extraction logic,
  * so {@link ClaudePreferenceExtractor} can be tested with a simple fake.
  *
  * <p>Implementations translate provider failures into {@link AiRateLimitedException} (429),

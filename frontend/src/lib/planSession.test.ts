@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildGenerateRequest, defaultForm, explainInfeasible, extractPreferences, formFromPreferences, validPreferences } from "./api/scheduleClient";
 import type { GenerateRequest, SchedulePreferences } from "./api/types";
-import { autoFillSelection, emptyResultReason, extractionIsEmpty, keepPlaced, freshSession, mergeSuggestions, planName, readSavedPlans, savePlan, savedKey, summarizeExtraction, writeSavedPlans, type PlanStorage } from "./planSession";
+import { emptyResultReason, extractionIsEmpty, freshSession, planName, readSavedPlans, savePlan, savedKey, summarizeExtraction, writeSavedPlans, type PlanStorage } from "./planSession";
 
 const WEEKDAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"] as const;
 /** What the AI returns for: "I want CSE 140 and MATH 021. I absolutely cannot take classes before 10 AM. I'd like at least an hour between classes." */
@@ -29,22 +29,9 @@ describe("AI preferences are applied without a JSON review", () => {
     expect(JSON.stringify(summary)).not.toContain("hardConstraints");
     expect(extractionIsEmpty(summary)).toBe(false);
   });
-  it("test A: named courses become Available suggestions and never planned ones, and nothing is duplicated or dropped", () => {
-    const planned = { "ECO-001": "required" } as const;
-    const first = mergeSuggestions({}, extracted, [], { ...planned });
-    expect(Object.keys(first)).toEqual(["CSE-140", "MATH-021"]);
-    expect(first["MATH-021"].reason).toBe("You asked for this course.");
-    // Asking again, and a course that is already planned: still one entry each, planned ones are not suggested.
-    const again = mergeSuggestions(first, extracted, [], { ...planned, "CSE-140": "required" });
-    expect(Object.keys(again)).toEqual(["MATH-021", "CSE-140"]);
-    expect(Object.keys(mergeSuggestions({ "OLD-001": { reason: "earlier" } }, extracted, [], {}))).toEqual(["CSE-140", "MATH-021", "OLD-001"]);
-  });
-  it("test C/D: catalog matches from an interest are listed with their reason, once, ahead of older suggestions", () => {
+  it("test C/D: a request with only an interest counts as empty unless the catalog matched something", () => {
     const interest: SchedulePreferences = { hardConstraints: { requiredCourseIds: [], minCredits: 12, maxCredits: 18, blockedTimes: [] }, softPreferences: null };
-    const found = [{ courseId: "STAT-243", title: "Statistical Methods", credits: 3, reason: "Matches your interest: its title relates to statistics" }, { courseId: "STAT-243", title: "Statistical Methods", credits: 3, reason: "duplicate" }];
-    const merged = mergeSuggestions({ "BIS-324": { reason: "earlier" } }, interest, found, { "BUAN-348": "required" });
-    expect(Object.keys(merged)).toEqual(["STAT-243", "BIS-324"]);
-    expect(merged["STAT-243"].reason).toContain("statistics");
+    const found = [{ courseId: "STAT-243", title: "Statistical Methods", credits: 3, reason: "Matches your interest: its title relates to statistics" }];
     expect(extractionIsEmpty(summarizeExtraction(interest), found)).toBe(false);
     expect(extractionIsEmpty(summarizeExtraction(interest), [])).toBe(true);
   });
@@ -114,8 +101,6 @@ describe("saved schedules", () => {
     expect(fresh.form.blockedTimes).not.toBe(defaultForm.blockedTimes);
     expect(storage.data[savedKey]).toBe(before);
     expect(readSavedPlans(storage).map(p => p.id)).toEqual(["keep-me"]);
-    // Courses can be added again: merging into the empty selection works.
-    expect(Object.keys(mergeSuggestions({}, extracted, [], fresh.selected))).toEqual(["CSE-140", "MATH-021"]);
   });
   it("ignores corrupt stored data instead of failing", () => {
     expect(readSavedPlans(memory({ [savedKey]: "{not json" }))).toEqual([]);
@@ -209,12 +194,6 @@ describe("hard time rules and notes in plain words", () => {
     expect(summary.attention).toEqual(["No course fits both your interest and your time rules: 3 related course(s) have no complete set of sections that fits."]);
     expect(summarizeExtraction(rules([]), [], []).requirements).toContain("12–18 credits");
   });
-  it("carries the verified section summary to the course list, marked as fitting the rules only when rules exist", () => {
-    const found = [{ courseId: "STAT-243", title: "Statistical Methods", credits: 3, reason: "Matches", qualifying: "Lecture 010 Mon/Wed/Fri 08:00–08:50" }];
-    const withRules = mergeSuggestions({}, rules([{ days: [...WEEKDAYS], start: "00:00", end: "08:00" }]), found, {});
-    expect(withRules["STAT-243"]).toMatchObject({ qualifying: "Lecture 010 Mon/Wed/Fri 08:00–08:50", fitsRules: true });
-    expect(mergeSuggestions({}, rules([]), found, {})["STAT-243"].fitsRules).toBe(false);
-  });
   it("accepts a suggestion with or without a verified section summary", async () => {
     const base = { preferences: rules([]), unresolved: [], warnings: [] };
     const suggestion = { courseId: "CSE-160", title: "Introduction to Data Science", credits: 3, reason: "Matches" };
@@ -222,23 +201,5 @@ describe("hard time rules and notes in plain words", () => {
     expect((await reply([{ ...suggestion, qualifying: "Lecture 010 Mon/Wed 10:45–12:00" }])).suggestions[0].qualifying).toBe("Lecture 010 Mon/Wed 10:45–12:00");
     expect((await reply([{ ...suggestion, qualifying: null }])).suggestions).toHaveLength(1);
     await expect(reply([{ ...suggestion, qualifying: 5 }])).rejects.toMatchObject({ kind: "invalid" });
-  });
-});
-
-describe("Auto-fill", () => {
-  it("keeps the plan, requires named courses, offers interest suggestions as optional (max 10), and always has a required course", () => {
-    const suggested = { "CSE-160": { reason: "You asked for this course.", named: true }, "BIS-324": { reason: "You asked for this course.", named: true }, "STAT-243": { reason: "Matches your interest" } };
-    expect(autoFillSelection({ "ECO-001": "required" }, suggested)).toEqual({ "ECO-001": "required", "CSE-160": "required", "BIS-324": "required", "STAT-243": "optional" });
-    const many = Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`DAT-${100 + i}`, { reason: "Matches" }]));
-    const picked = autoFillSelection({}, many);
-    // ten candidates in all: the best-ranked one is required, the other nine are optional
-    expect(Object.values(picked).filter(r => r === "optional")).toHaveLength(9);
-    expect(Object.values(picked).filter(r => r === "required"), "a schedule needs one required course").toHaveLength(1);
-    expect(picked["DAT-100"]).toBe("required");
-    expect(autoFillSelection({}, {})).toEqual({});
-  });
-  it("after the engine answers, only the courses it placed stay in the plan; the rest go back to Available", () => {
-    const kept = keepPlaced({ "CSE-160": "required", "BIS-324": "optional", "STAT-243": "optional" }, new Set(["BIS-324"]));
-    expect(kept).toEqual({ "CSE-160": "required", "BIS-324": "required" });
   });
 });

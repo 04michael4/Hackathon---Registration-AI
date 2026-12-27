@@ -1,5 +1,5 @@
 import { ApiError, isRecord, requestJson } from "./httpClient";
-import { DAYS, type CheckRequest, type CheckResponse, type ExplainResponse, type ExtractResponse, type GenerateRequest, type GenerateResponse, type Schedule, type SchedulePreferences, type SuggestResponse, type TermsResponse, type TimeBlock } from "./types";
+import { DAYS, type ChatMessage, type CheckRequest, type CheckResponse, type ExplainResponse, type ExtractResponse, type GenerateRequest, type GenerateResponse, type Schedule, type SchedulePreferences, type SuggestResponse, type TermsResponse, type TimeBlock } from "./types";
 
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === "string");
 const number = (v: unknown) => typeof v === "number" && Number.isFinite(v);
@@ -89,3 +89,8 @@ export const extractPreferences = async (term: string, text: string, signal?: Ab
 export const explainSchedule = (term: string, schedule: Schedule, preferences: SchedulePreferences, signal?: AbortSignal) => requestJson<ExplainResponse>(base + "schedules/explain", { body: { term, crns: schedule.sections.map(s => s.crn), preferences }, signal, timeoutMs: AI_TIMEOUT_MS }, v => isRecord(v) && typeof v.explanation === "string" && strings(v.highlights));
 /** No schedule satisfies the rules: Claude explains, from the engine's own diagnostics, which rules block it and what could be relaxed. */
 export const explainInfeasible = (term: string, preferences: SchedulePreferences, signal?: AbortSignal) => requestJson<ExplainResponse>(base + "schedules/explain", { body: { term, crns: [], preferences }, signal, timeoutMs: AI_TIMEOUT_MS }, v => isRecord(v) && typeof v.explanation === "string" && strings(v.highlights));
+/** `planRequest` is set when the student wants to take courses: the caller turns it into schedule options. The backend accepts at most 11 messages, starting and ending with the student's; older ones are dropped. */
+export const askCourseChat = (term: string, messages: ChatMessage[], signal?: AbortSignal) => {
+  const recent = messages.slice(-11).map(m => ({ role: m.role, text: m.text.slice(0, 4000) }));
+  return requestJson<{ reply: string; planRequest?: string }>(base + "chat", { body: { term, messages: recent[0]?.role === "ASSISTANT" ? recent.slice(1) : recent }, signal, timeoutMs: AI_TIMEOUT_MS }, v => isRecord(v) && typeof v.reply === "string" && v.reply.trim() !== "" && (v.planRequest === undefined || (typeof v.planRequest === "string" && v.planRequest.trim() !== "")));
+};

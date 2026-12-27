@@ -113,4 +113,5 @@ export interface SuggestResponse { term: string; suggestions: ({ courseId: strin
 /** `qualifying` is one real lecture(+lab/recitation) combination that fits the student's time rules, when the catalog has one. */
 export interface CourseSuggestion { courseId: string; title: string; credits: number; reason: string; qualifying?: string | null }
 export interface ExtractResponse { preferences: SchedulePreferences; unresolved: string[]; warnings: string[]; suggestions: CourseSuggestion[] }
+export interface ChatMessage { role: "USER" | "ASSISTANT"; text: string }
 export interface ExplainResponse { explanation: string; highlights: string[] }

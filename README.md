@@ -144,7 +144,7 @@ cd Hackathon---Registration-AI
 ### 3. Environment variables
 
 ```bash
-cp .env.example .env    # placeholders only; export backend variables in your shell
+cp .env.example .env    # then fill it in; the backend reads it at startup
 ```
 
 | Variable | Used by | Required now? | Default |
@@ -156,13 +156,16 @@ cp .env.example .env    # placeholders only; export backend variables in your sh
 | `DB_CATALOG_SCHEMA` | Backend, only when `CATALOG_SOURCE=database` | No | `catalog_api` (the verified snapshot). `catalog_live` also serves approved, still-valid promoted courses (see [data/catalog-promotion](data/catalog-promotion/README.md)). `catalog_serving` serves the researched Spring 2027 CSE courses that are READY or CONDITIONAL, each with its **conditions** ([data/catalog-serving](data/catalog-serving/README.md), [ADR-0007](docs/decisions/0007-serve-researched-courses-with-their-conditions.md)); it needs `catalog_research` and `catalog_serving` installed in the database. No other value is accepted |
 | `DEMO_FIXTURE_PATH` | Backend, only when `CATALOG_SOURCE=demo` | Only in demo mode | Path of the local Spring 2027 demo fixture (kept outside the repository; see section 4b) |
 | `CATALOG_SOURCE` | Backend | Defaults to `database` | Authoritative PostgreSQL provider; `DB_URL` and `DB_USERNAME` required. Synthetic catalogs are test-only and absent from the application JAR. |
-| `AI_PROVIDER` | Backend | No | `none`: AI extraction returns 503. `dummy`: fixed example, no key. `claude`: real Claude API. |
+| `AI_PROVIDER` | Backend | No | `none`: AI extraction returns 503. `dummy`: fixed example, no key. `gemini`: real Gemini API (free tier). `claude`: real Claude API (paid). |
+| `GEMINI_API_KEY` | Backend, only when `AI_PROVIDER=gemini` | For real AI only | Unset: with `gemini`, the endpoint returns 503. Never commit it. On the free tier Google may use the submitted text to improve its products, so don't enter personal information. |
+| `GEMINI_MODEL` | Backend | No | `gemma-4-26b-a4b-it` (Gemma 4, Google's open model; free on this API). `gemini-3.5-flash-lite` also works. |
+| `GEMINI_FALLBACK_MODEL` | Backend | No | `gemini-3.5-flash-lite`; answers when `GEMINI_MODEL` is overloaded or rate limited. Empty turns it off. |
 | `ANTHROPIC_API_KEY` | Backend, only when `AI_PROVIDER=claude` | For real AI only | Unset: with `claude`, the endpoint returns 503. Never commit it. |
 | `ANTHROPIC_MODEL` | Backend | No | `claude-haiku-5-5` |
 | `FRONTEND_MODE` | Next.js server | No | `api`; set exactly `demo` for the explicit offline prototype |
 | `BACKEND_URL` | Next.js server | Required for live semester workflows | Set `http://127.0.0.1:8080` in `frontend/.env.local`; browser uses the same-origin proxy. Missing config shows an error. Private app only while Banner redistribution is unresolved |
 
-`.env` is git-ignored; never commit real credentials. Spring Boot does **not** read `.env` automatically. Export variables in your shell (`export PORT=9090`) or set them in your IDE's run configuration.
+`.env` is git-ignored; never commit real credentials. The backend reads the root `.env` at startup (from `backend/` or the repository root); restart it after a change. Write plain `NAME=value` lines, without quotes or `export`. Variables set in your shell or IDE win over the file. Tests don't read it. Exception: `PGPASSFILE` is read by the PostgreSQL driver, so it must be a real environment variable.
 
 On Windows, the local launcher reads the private root `.env` without printing its values. From the repository root run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\start-local.ps1`. It loads the file into that process, uses JDK 21 when installed, and starts through the repository Maven wrapper (Git Bash is preferred to avoid the existing Windows wrapper issue). Add `-Packaged` to run the already-built JAR instead; rebuild after Java changes. No machine-wide execution-policy change is made. Keep database credentials in root `.env`, and only the server URL in `frontend/.env.local`.
 
@@ -170,7 +173,7 @@ On Windows, the local launcher reads the private root `.env` without printing it
 
 `SCHEDULING_NODE_CAP` configures `scheduling.node-cap` (default 200,000). It must be a positive 32-bit integer; zero, negative, fractional, nonnumeric and overflowing values fail startup. Spring property overrides such as `--scheduling.node-cap=50000` also work.
 
-**Schedule explanation:** `/api/schedules/explain` reloads certified sections through the authoritative catalogs, checks them through the existing `SchedulingEngine.check`, then calls the configured Claude provider. AI-off mode returns 503; tests use a local provider fake and never make paid calls.
+**Schedule explanation:** `/api/schedules/explain` reloads certified sections through the authoritative catalogs, checks them through the existing `SchedulingEngine.check`, then calls the configured AI provider (Gemini or Claude). AI-off mode returns 503; tests use a local provider fake and never make paid calls.
 
 **Schedule API status:** `POST /api/schedules/generate` uses the integrated JDBC catalogs and `NativeSchedulingEngine` / `BacktrackingScheduleSolver`. It accepts at most ten original optional entries, returns 400 before catalog/solver access for invalid requests, and returns 200 with diagnostics when infeasible. Database query/connectivity failures return sanitized 503; there is no synthetic fallback. Scores, breakdowns, ranking and component links are preserved. See [verification evidence](docs/schedule-final-integration.md).
 
@@ -360,7 +363,7 @@ Details, test results and next steps: **[HANDOFF.md](HANDOFF.md)**.
 - The semester frontend connects to catalog/scheduling/AI APIs. Degree/transcript/advisor APIs and server-side accounts/saved plans do not exist; those workspaces remain prototypes and semester plans save in this browser only. Live paid AI was not rerun for this integration.
 - No CI pipeline and no deployment.
 - No authentication. This is acceptable because the MVP stores no user data.
-- `.env` files aren't loaded automatically by Spring.
+- The backend loads the root `.env` in `main`, so `./mvnw test` never sees it.
 
 **Planned beyond the MVP**
 - Prerequisite awareness (needs reliable data)
@@ -541,6 +544,8 @@ read -s ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY
 cd backend
 RUN_LIVE_AI=true ./mvnw test -Dtest=ClaudeLiveEval -Dsurefire.failIfNoSpecifiedTests=false
 ```
+
+For Gemini, export `GEMINI_API_KEY` the same way and use `-Dtest=GeminiLiveEval`. It waits between cases to stay under the free tier's per-minute limit, so it takes about two minutes.
 
 `ClaudeLiveEval` makes about 20 API calls, prints PASS or FAIL for each case, and passes at ≥ 80%. It doesn't match Surefire's test-name patterns, and it only runs when both `RUN_LIVE_AI=true` and a key are set. To try the endpoint by hand: `AI_PROVIDER=claude ./mvnw spring-boot:run`, with the key exported as above.
 
