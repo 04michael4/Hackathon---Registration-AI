@@ -503,7 +503,7 @@ flowchart LR
 | AI layer | JUnit with a fake `PreferenceExtractor` / recorded responses | Validation pipeline, error mapping. **No real API calls in `./mvnw test`.** | ⬜ |
 | Persistence | Testcontainers Postgres or `@DataJpaTest` (_TBD_) | Queries and migrations | ⬜ |
 | Frontend | Vitest for pure planner rules; Next production build + ESLint | Deterministic mock rules, strict types and build integrity | 🟡; browser workflow automation remains planned |
-| CI | _None yet_. Recommended: GitHub Actions running `./mvnw test` on every PR. | | ⬜ |
+| CI | GitHub Actions, `.github/workflows/tests.yml` | Backend tests; frontend lint, tests, build and type check, on every PR | ✅ |
 
 **Why slice tests first?** They're fast and need no database, so `./mvnw test` stays a one-command check that every teammate and AI agent can run before every PR.
 
@@ -550,4 +550,4 @@ The expected load is a demo with a handful of users, so these points are about n
 - Migration tool (Flyway vs. Liquibase); local Postgres setup (Docker Compose vs. Testcontainers only).
 - Frontend choice of direct API access using the implemented CORS allowlist vs. a Next.js proxy.
 - AI rate-limiting mechanism, and the final model choice.
-- Hosting provider and CI.
+- Hosting provider.

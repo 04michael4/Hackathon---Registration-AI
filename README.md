@@ -356,7 +356,8 @@ Database setup, running the backend in database mode, and what data is (and is n
 | Scheduling engine | ✅ Implemented and connected to `/api/schedules/generate`; manual-mode checks and elective suggestions exposed (see [architecture.md § 7](docs/architecture.md#7-scheduling-engine)) |
 | AI integration (preference extraction) | ✅ Implemented and live-verified (eval 19/20); integrated with Marpu's error handling and CORS on `integrate/ai-into-pre-main` (177/177 tests), PR to `pre-main` pending. Schedule explanation (stretch) ⬜ |
 | Frontend | Semester catalog/scheduling integrated and verified with PostgreSQL/native solver. Degree/advisor remain labeled sample data; explicit offline demo retained. |
-| CI, deployment | ⬜ Not started; no deployed URL exists |
+| CI | GitHub Actions runs the backend tests and website checks on every pull request (`.github/workflows/tests.yml`) |
+| Deployment | ⬜ Not started; no deployed URL exists |
 
 Details, test results and next steps: **[HANDOFF.md](HANDOFF.md)**.
 
@@ -377,7 +378,7 @@ Details, test results and next steps: **[HANDOFF.md](HANDOFF.md)**.
 - Production scheduling is verified through PostgreSQL and the native solver. Only the certified CSE 007 source dataset is shipped; full-university/current-seat coverage and deployment remain separate work.
 - The catalog views deliberately expose only certified schedulable courses. Fractional/unknown credits and unconfirmed relationships remain excluded by the authoritative readiness rules; historical availability remains UNKNOWN.
 - The semester frontend connects to catalog/scheduling/AI APIs. Degree/transcript/advisor APIs and server-side accounts/saved plans do not exist; those workspaces remain prototypes and semester plans save in this browser only. Live paid AI was not rerun for this integration.
-- No CI pipeline and no deployment.
+- No deployment. CI does not run the opt-in database tests, which need a real database.
 - No authentication. This is acceptable because the MVP stores no user data.
 - The backend loads the root `.env` in `main`, so `./mvnw test` never sees it.
 
@@ -661,7 +662,7 @@ Setup, endpoint mapping, supported limits, commands and acceptance fixture provi
 **Owns:** `common/`, `course/` (service and controller), `schedule/` (controller and mapping to the engine), `health/`, `.github/workflows/`, and `docs/api-contract.md` as its keeper.
 
 **Responsibilities**
-- [ ] CI on every PR.
+- [x] CI on every PR.
 - [ ] Global error handling in Problem Details (RFC 9457) format.
 - [ ] Request validation.
 - [ ] The shared `SchedulePreferences` record and the `CourseCatalog` interface, plus an in-memory implementation.
@@ -672,26 +673,7 @@ Setup, endpoint mapping, supported limits, commands and acceptance fixture provi
 
 **How to build it**
 
-1. **CI.** Create `.github/workflows/backend.yml`:
-   ```yaml
-   name: backend
-   on: [push, pull_request]
-   jobs:
-     test:
-       runs-on: ubuntu-latest
-       defaults:
-         run:
-           working-directory: backend
-       steps:
-         - uses: actions/checkout@v4
-         - uses: actions/setup-java@v4
-           with:
-             distribution: temurin
-             java-version: '21'
-             cache: maven
-         - run: ./mvnw -B test
-   ```
-   Then make this check required in the branch protection rules for `pre-main` (and protect `main`). GitHub's Ubuntu runners include Docker, so Testcontainers works there.
+1. **CI.** Done: `.github/workflows/tests.yml` runs the backend tests and the website checks on every pull request. Still to do: make both checks required in the branch protection rules for `pre-main` (and protect `main`). GitHub's Ubuntu runners include Docker, so Testcontainers works there.
 2. **Errors.** Add `spring-boot-starter-validation`, and set `spring.mvc.problemdetails.enabled=true`.
    - Create `GlobalExceptionHandler` (`@RestControllerAdvice`, extending `ResponseEntityExceptionHandler`).
    - Add exceptions such as `NotFoundException` (404), `UnprocessableException` (422) and `AiUnavailableException` (503).
