@@ -58,6 +58,9 @@ public class CatalogDatabaseConfiguration {
 		if (db.maxPoolSize() < 1) {
 			throw new IllegalStateException("app.catalog.database.max-pool-size must be at least 1");
 		}
+		if (db.cacheTtl().isNegative()) {
+			throw new IllegalStateException("app.catalog.database.cache-ttl must not be negative (0 turns the cache off)");
+		}
 		HikariConfig config = new HikariConfig();
 		config.setPoolName("catalog-readonly");
 		config.setJdbcUrl(db.url());
@@ -80,7 +83,8 @@ public class CatalogDatabaseConfiguration {
 
 	@Bean
 	CatalogDao catalogDao(DataSource catalogDataSource, CatalogProperties properties) {
-		return new JdbcCatalogDao(JdbcClient.create(catalogDataSource), properties.database().schema());
+		return new CachingCatalogDao(new JdbcCatalogDao(JdbcClient.create(catalogDataSource), properties.database().schema()),
+				properties.database().cacheTtl());
 	}
 
 	@Bean
@@ -101,18 +105,20 @@ public class CatalogDatabaseConfiguration {
 	}
 
 	@Bean
-	CourseMetadataCatalog jdbcCourseMetadataCatalog(DataSource catalogDataSource, TermMapping mapping) {
-		return new JdbcCourseMetadataCatalog(JdbcClient.create(catalogDataSource), mapping);
+	CourseMetadataCatalog jdbcCourseMetadataCatalog(DataSource catalogDataSource, TermMapping mapping, CatalogProperties properties) {
+		return new JdbcCourseMetadataCatalog(JdbcClient.create(catalogDataSource), mapping, properties.database().cacheTtl());
 	}
 
 	@Bean
 	ConditionCatalog jdbcConditionCatalog(DataSource catalogDataSource, TermMapping mapping, CatalogProperties properties) {
-		return new JdbcConditionCatalog(JdbcClient.create(catalogDataSource), mapping, properties.database().schema());
+		return new JdbcConditionCatalog(JdbcClient.create(catalogDataSource), mapping, properties.database().schema(),
+				properties.database().cacheTtl());
 	}
 
 	@Bean
 	RatingCatalog jdbcRatingCatalog(DataSource catalogDataSource, TermMapping mapping, CatalogProperties properties) {
-		return new JdbcRatingCatalog(JdbcClient.create(catalogDataSource), mapping, properties.database().schema());
+		return new JdbcRatingCatalog(JdbcClient.create(catalogDataSource), mapping, properties.database().schema(),
+				properties.database().cacheTtl());
 	}
 
 	@Bean

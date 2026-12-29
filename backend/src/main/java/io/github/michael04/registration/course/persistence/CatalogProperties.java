@@ -19,6 +19,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * <p>{@code database.schema} chooses the views to read: {@code catalog_api} (default, David's verified snapshot only) or
  * {@code catalog_live} (the same plus approved, currently-servable promoted courses) or {@code catalog_serving} (the researched READY and
  * CONDITIONAL courses, served with their conditions). No other value is accepted.
+ *
+ * <p>{@code database.cache-ttl} is how long loaded catalog data stays in memory; {@code 0} reads the database every time.
  */
 @ConfigurationProperties("app.catalog")
 public record CatalogProperties(@DefaultValue Map<String, String> terms, @DefaultValue Database database) {
@@ -27,7 +29,8 @@ public record CatalogProperties(@DefaultValue Map<String, String> terms, @Defaul
 			@DefaultValue("4") int maxPoolSize,
 			@DefaultValue("3s") Duration connectionTimeout,
 			@DefaultValue("5s") Duration queryTimeout,
-			@DefaultValue("catalog_api") String schema) {
+			@DefaultValue("catalog_api") String schema,
+			@DefaultValue("10m") Duration cacheTtl) {
 
 		public boolean hasPassword() {
 			return password != null && !password.isBlank();

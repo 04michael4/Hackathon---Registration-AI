@@ -1,6 +1,8 @@
 package io.github.michael04.registration.course.persistence;
 
+import java.time.Duration;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -12,19 +14,27 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import io.github.michael04.registration.course.CourseMetadataCatalog;
 import io.github.michael04.registration.course.CourseResponses;
 
-/** Reads display fields from the same authoritative Data tables using the existing read-only pool. */
+/** Reads display fields from the same authoritative Data tables using the existing read-only pool. A term is loaded once and cached. */
 final class JdbcCourseMetadataCatalog implements CourseMetadataCatalog {
 
 	private final JdbcClient jdbc;
 	private final TermMapping mapping;
+	private final TtlCache<String, List<CourseResponses.TermResponse>> termList;
+	private final TtlCache<String, Map<String, Detail>> detailsByTerm;
 
-	JdbcCourseMetadataCatalog(JdbcClient jdbc, TermMapping mapping) {
+	JdbcCourseMetadataCatalog(JdbcClient jdbc, TermMapping mapping, Duration cacheTtl) {
 		this.jdbc = jdbc;
 		this.mapping = mapping;
+		this.termList = new TtlCache<>(cacheTtl);
+		this.detailsByTerm = new TtlCache<>(cacheTtl);
 	}
 
 	@Override
 	public List<CourseResponses.TermResponse> terms() {
+		return termList.get("terms", this::loadTerms);
+	}
+
+	private List<CourseResponses.TermResponse> loadTerms() {
 		return guarded(() -> {
 			Map<String, String> apiByBanner = new TreeMap<>();
 			mapping.apiTerms().forEach(api -> apiByBanner.put(mapping.banner(api).orElseThrow(), api));
@@ -44,27 +54,32 @@ final class JdbcCourseMetadataCatalog implements CourseMetadataCatalog {
 	public Detail detail(String term, String courseId) {
 		var banner = mapping.banner(term);
 		if (banner.isEmpty()) return new Detail(null, Map.of());
+		return detailsByTerm.get(banner.get(), () -> loadDetails(banner.get())).getOrDefault(courseId, new Detail(null, Map.of()));
+	}
+
+	private Map<String, Detail> loadDetails(String banner) {
 		return guarded(() -> {
-			String description = jdbc.sql("""
-				SELECT c.description FROM cse007_snapshot.course c
-				WHERE c.code = ? AND EXISTS (SELECT 1 FROM cse007_snapshot.section s
+			Map<String, String> descriptions = new HashMap<>();
+			jdbc.sql("""
+				SELECT c.code, c.description FROM cse007_snapshot.course c
+				WHERE c.description IS NOT NULL AND EXISTS (SELECT 1 FROM cse007_snapshot.section s
 				JOIN cse007_snapshot.term t ON t.term_id = s.term_id
 				WHERE s.course_id = c.course_id AND t.term_code = ?)
-				""").param(courseId).param(banner.get()).query((rs, row) -> rs.getString("description"))
-				.list().stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
-			Map<String, List<String>> instructors = new TreeMap<>();
+				""").param(banner).query((rs, row) -> descriptions.putIfAbsent(rs.getString("code"), rs.getString("description"))).list();
+			Map<String, Map<String, List<String>>> instructors = new HashMap<>();
 			jdbc.sql("""
-				SELECT s.crn, s.instructor FROM cse007_snapshot.section s
+				SELECT c.code, s.crn, s.instructor FROM cse007_snapshot.section s
 				JOIN cse007_snapshot.course c ON c.course_id = s.course_id
 				JOIN cse007_snapshot.term t ON t.term_id = s.term_id
-				WHERE t.term_code = ? AND c.code = ? ORDER BY s.crn
-				""").param(banner.get()).param(courseId).query((rs, row) -> {
+				WHERE t.term_code = ? ORDER BY c.code, s.crn
+				""").param(banner).query((rs, row) -> {
 					String instructor = rs.getString("instructor");
-					instructors.put(rs.getString("crn"), instructor == null || instructor.isBlank()
-						? List.of() : List.of(instructor));
-					return rs.getString("crn");
+					return instructors.computeIfAbsent(rs.getString("code"), code -> new HashMap<>()).put(rs.getString("crn"),
+						instructor == null || instructor.isBlank() ? List.of() : List.of(instructor));
 				}).list();
-			return new Detail(description, Map.copyOf(instructors));
+			Map<String, Detail> details = new HashMap<>();
+			instructors.forEach((code, byCrn) -> details.put(code, new Detail(descriptions.get(code), Map.copyOf(byCrn))));
+			return Map.copyOf(details);
 		});
 	}
 
