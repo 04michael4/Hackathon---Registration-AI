@@ -154,6 +154,7 @@ cp .env.example .env    # then fill it in; the backend reads it at startup
 | `SCHEDULING_NODE_CAP` | Schedule API | No | `200000`; positive 32-bit integer |
 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | Backend, only when `CATALOG_SOURCE=database` | Only in database mode (`DB_URL` and `DB_USERNAME`) | — (an unset `DB_PASSWORD` falls back to `PGPASSFILE`) |
 | `DB_CATALOG_SCHEMA` | Backend, only when `CATALOG_SOURCE=database` | No | `catalog_api` (the verified snapshot). `catalog_live` also serves approved, still-valid promoted courses (see [data/catalog-promotion](data/catalog-promotion/README.md)). `catalog_serving` serves the researched Spring 2027 CSE courses that are READY or CONDITIONAL, each with its **conditions** ([data/catalog-serving](data/catalog-serving/README.md), [ADR-0007](docs/decisions/0007-serve-researched-courses-with-their-conditions.md)); it needs `catalog_research` and `catalog_serving` installed in the database. No other value is accepted |
+| `DB_CATALOG_CACHE_TTL` | Backend, only when `CATALOG_SOURCE=database` | No | `10m`. Catalog data is loaded once and kept in memory this long, so a database change appears after at most 10 minutes or a restart. `0` turns it off. |
 | `DEMO_FIXTURE_PATH` | Backend, only when `CATALOG_SOURCE=demo` | Only in demo mode | Path of the local Spring 2027 demo fixture (kept outside the repository; see section 4b) |
 | `CATALOG_SOURCE` | Backend | Defaults to `database` | Authoritative PostgreSQL provider; `DB_URL` and `DB_USERNAME` required. Synthetic catalogs are test-only and absent from the application JAR. |
 | `AI_PROVIDER` | Backend | No | `none`: AI extraction returns 503. `dummy`: fixed example, no key. `gemini`: real Gemini API (free tier). `claude`: real Claude API (paid). |
@@ -284,6 +285,21 @@ curl -i http://localhost:8080/api/health
 ```
 
 Stop the server with `Ctrl+C`. PostgreSQL configuration is required for the production catalog; no AI key is required for generation.
+
+**Shared team database.** It accepts connections only through an SSH tunnel. Get the server name and the `syllo` password privately from the team; never commit them. Keep the tunnel open in its own terminal:
+
+```bash
+ssh -N -o ServerAliveInterval=30 -L 127.0.0.1:55440:localhost:5432 <your-username>@<database-server>
+```
+
+Then set these in `.env` and restart the backend:
+
+```
+DB_URL=jdbc:postgresql://127.0.0.1:55440/syllo-db?options=-c%20default_transaction_read_only%3Don
+DB_USERNAME=syllo
+DB_PASSWORD=<database password>
+DB_CATALOG_SCHEMA=catalog_serving
+```
 
 ### 6. Run the frontend
 

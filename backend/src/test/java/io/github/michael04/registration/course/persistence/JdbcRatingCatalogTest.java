@@ -2,6 +2,7 @@ package io.github.michael04.registration.course.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -34,7 +35,7 @@ class JdbcRatingCatalogTest {
 	@Test
 	void otherSchemasHaveNoRatingsAndNeverQuery() {
 		for (String schema : List.of("catalog_api", "catalog_live")) {
-			var catalog = new JdbcRatingCatalog(null, TERMS, schema);   // a null JdbcClient would throw if it queried
+			var catalog = new JdbcRatingCatalog(null, TERMS, schema, Duration.ZERO);   // a null JdbcClient would throw if it queried
 			assertThat(catalog.courseRatings("2027-SPRING", List.of("CSE-017"))).isEmpty();
 			assertThat(catalog.instructorsByCrn("2027-SPRING", "CSE-017")).isEmpty();
 			assertThat(catalog.yearlyHistory(List.of("Testwick, Alder"))).isEmpty();
@@ -43,7 +44,7 @@ class JdbcRatingCatalogTest {
 
 	@Test
 	void noNamesMeansNoHistoryQuery() {
-		var catalog = new JdbcRatingCatalog(null, TERMS, "catalog_serving");
+		var catalog = new JdbcRatingCatalog(null, TERMS, "catalog_serving", Duration.ZERO);
 		assertThat(catalog.yearlyHistory(List.of())).isEmpty();
 		assertThat(catalog.yearlyHistory(null)).isEmpty();
 		assertThat(catalog.yearlyHistory(java.util.Arrays.asList(" ", null))).isEmpty();
@@ -51,7 +52,7 @@ class JdbcRatingCatalogTest {
 
 	@Test
 	void anUnknownTermAnEmptyListOrABlankCourseHasNoRatings() {
-		var catalog = new JdbcRatingCatalog(null, TERMS, "catalog_serving");
+		var catalog = new JdbcRatingCatalog(null, TERMS, "catalog_serving", Duration.ZERO);
 		assertThat(catalog.courseRatings("2099-FALL", List.of("CSE-017"))).isEmpty();
 		assertThat(catalog.courseRatings("2027-SPRING", List.of())).isEmpty();
 		assertThat(catalog.instructorsByCrn("202710", "CSE-017")).isEmpty();     // a Banner code is not an API term
