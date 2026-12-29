@@ -93,7 +93,7 @@ Keep commits focused. If an AI agent wrote a substantial part, keep the `Co-Auth
    - The package dependency rules in [architecture.md § 4](architecture.md#4-backend-package-structure) are respected.
 5. **Merge** with **squash merge**, then delete the branch.
 
-> There is no CI yet. Until there is, the PR author must paste the actual `./mvnw test` result into the PR, and reviewers should run it themselves for non-trivial PRs. Adding GitHub Actions is on the backlog in [HANDOFF.md](../HANDOFF.md).
+> GitHub Actions (`.github/workflows/tests.yml`) runs two checks on every PR: **Backend tests** and **Website checks** (lint, tests, build, type check). Wait for both to pass before merging. They skip the opt-in database tests, so for a change to catalog queries, run those yourself and paste the result into the PR.
 
 ## 5. Handling merge conflicts
 
