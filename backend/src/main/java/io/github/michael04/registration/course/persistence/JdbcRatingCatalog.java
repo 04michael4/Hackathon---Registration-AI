@@ -13,6 +13,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import io.github.michael04.registration.course.InstructorRating;
+import io.github.michael04.registration.course.ObservedRating;
 import io.github.michael04.registration.course.PredictedRating;
 import io.github.michael04.registration.course.RatingCatalog;
 import io.github.michael04.registration.course.YearRating;
@@ -41,6 +42,15 @@ final class JdbcRatingCatalog implements RatingCatalog {
 	static final String YEARLY_HISTORY = "SELECT banner_name, term_year, avg_quality, avg_difficulty, num_ratings, sample_note "
 			+ "FROM professor_ratings.instructor_year_rating WHERE banner_name = ANY(?) ORDER BY banner_name, term_year";
 
+	/**
+	 * The fetched Rate My Professors aggregates, also outside catalog_serving and already readable. Both views show a profile only for a match
+	 * that was confirmed by a person or accepted on an exact, unique name at Lehigh (ADR-0006), so an unsure match never reaches the app.
+	 */
+	static final String OBSERVED = "SELECT o.banner_name, o.rmp_url, o.rmp_avg_rating, o.rmp_avg_difficulty, o.rmp_would_take_again_pct, "
+			+ "o.rmp_num_ratings, o.rmp_match_status, r.rmp_department, r.sample_note, r.fetched_at "
+			+ "FROM professor_ratings.professor_overview o JOIN professor_ratings.instructor_rating r ON r.instructor_id = o.instructor_id "
+			+ "WHERE o.rmp_url IS NOT NULL AND o.banner_name = ANY(?) ORDER BY o.banner_name";
+
 	private static final int MAX_HISTORY_NAMES = 100;
 
 	private final JdbcClient jdbc;
@@ -55,6 +65,8 @@ final class JdbcRatingCatalog implements RatingCatalog {
 
 	private final TtlCache<List<String>, Map<String, List<YearRating>>> historyByNames;
 
+	private final TtlCache<List<String>, Map<String, ObservedRating>> observedByNames;
+
 	JdbcRatingCatalog(JdbcClient jdbc, TermMapping mapping, String schema, Duration cacheTtl) {
 		this.jdbc = jdbc;
 		this.mapping = mapping;
@@ -62,6 +74,7 @@ final class JdbcRatingCatalog implements RatingCatalog {
 		this.ratingsByTerm = new TtlCache<>(cacheTtl);
 		this.instructorsByTerm = new TtlCache<>(cacheTtl);
 		this.historyByNames = new TtlCache<>(cacheTtl);
+		this.observedByNames = new TtlCache<>(cacheTtl);
 	}
 
 	@Override
@@ -103,8 +116,7 @@ final class JdbcRatingCatalog implements RatingCatalog {
 
 	@Override
 	public Map<String, List<YearRating>> yearlyHistory(List<String> instructorNames) {
-		List<String> names = instructorNames == null ? List.of()
-				: instructorNames.stream().filter(n -> n != null && !n.isBlank()).distinct().limit(MAX_HISTORY_NAMES).toList();
+		List<String> names = usable(instructorNames);
 		if (!enabled || names.isEmpty()) {
 			return Map.of();
 		}
@@ -115,6 +127,35 @@ final class JdbcRatingCatalog implements RatingCatalog {
 			log.warn("Rating history unavailable ({})", ex.getClass().getSimpleName());
 			return Map.of();
 		}
+	}
+
+	@Override
+	public Map<String, ObservedRating> observedRatings(List<String> instructorNames) {
+		List<String> names = usable(instructorNames);
+		if (!enabled || names.isEmpty()) {
+			return Map.of();
+		}
+		try {
+			return observedByNames.get(names, () -> loadObserved(names));
+		}
+		catch (DataAccessException ex) {
+			log.warn("Observed ratings unavailable ({})", ex.getClass().getSimpleName());
+			return Map.of();
+		}
+	}
+
+	private static List<String> usable(List<String> names) {
+		return names == null ? List.of() : names.stream().filter(n -> n != null && !n.isBlank()).distinct().limit(MAX_HISTORY_NAMES).toList();
+	}
+
+	private Map<String, ObservedRating> loadObserved(List<String> names) {
+		Map<String, ObservedRating> out = new TreeMap<>();
+		jdbc.sql(OBSERVED).param(names.toArray(String[]::new)).query((rs, row) -> out.put(rs.getString("banner_name"),
+				new ObservedRating(rs.getString("banner_name"), rs.getBigDecimal("rmp_avg_rating"), rs.getBigDecimal("rmp_avg_difficulty"),
+						rs.getBigDecimal("rmp_would_take_again_pct"), rs.getInt("rmp_num_ratings"), "LOW_SAMPLE".equals(rs.getString("sample_note")),
+						rs.getString("rmp_url"), rs.getString("rmp_department"), "CONFIRMED".equals(rs.getString("rmp_match_status")),
+						rs.getTimestamp("fetched_at") == null ? null : rs.getTimestamp("fetched_at").toInstant()))).list();
+		return Map.copyOf(out);
 	}
 
 	private Map<String, PredictedRating> loadRatings(String banner) {

@@ -1,4 +1,4 @@
-import { buildGenerateRequest, defaultForm, formFromPreferences, generateSchedules, type PreferenceForm } from "./api/scheduleClient";
+import { buildGenerateRequest, checkSchedule, defaultForm, formFromPreferences, generateSchedules, type PreferenceForm } from "./api/scheduleClient";
 import { toTenPoint } from "./difficulty";
 import type { ChatMessage, CourseDetail, ExtractResponse, ScheduleSection, TimeBlock } from "./api/types";
 import { minutesBreaking, formWith, rulesOf, shortClock, type Rule } from "./scheduleRules";
@@ -102,10 +102,27 @@ export async function findOptions(input: { term: string; data: ExtractResponse; 
   const rules = rulesOf(form, !fill), shown = rulesOf(form, true);
   const toOption = (s: { totalCredits: number; sections: ScheduleSection[] }): PlanOption => ({ credits: s.totalCredits, sections: s.sections, breaks: shown.filter(r => minutesBreaking(r, s.sections) > 0) });
   // Two courses alone are below the usual 12-credit minimum, so the minimum is only reported, never a reason to find nothing.
-  const search = async (courses: string[], keep: Rule[] = rules, around = true) => (await generateSchedules(buildGenerateRequest(term, courses, optional.filter(id => !courses.includes(id)), {
+  let noCredit = "";
+  /** Only the times of placed courses are blocked, so ask whether an option may be taken next to them: ECO 325 and MKT 325 may not. */
+  const besidePlaced = async (options: PlanOption[]) => {
+    const key = (o: PlanOption) => courseIdsOf(o.sections).sort().join(" "), refused = new Map<string, string | undefined>();
+    await Promise.all(options.filter((o, i) => options.findIndex(other => key(other) === key(o)) === i).map(async o => {
+      const sections = [...kept, ...o.sections], courseIds = courseIdsOf(sections);
+      const checked = await checkSchedule({ term, preferences: buildGenerateRequest(term, courseIds, [], form).preferences, courseIds, crns: sections.map(s => s.crn), includeClosedSections: true }, signal);
+      refused.set(key(o), checked.issues.find(i => i.type === "CREDIT_EXCLUSION")?.message);
+    }));
+    noCredit ||= [...refused.values()].find(Boolean) ?? "";
+    return options.filter(o => !refused.get(key(o)));
+  };
+  const search = async (courses: string[], keep: Rule[] = rules, around = true) => {
+    const found = await generateSchedules(buildGenerateRequest(term, courses, optional.filter(id => !courses.includes(id)), {
     ...formWith(form, keep, rules.filter(r => !keep.includes(r))), minCredits: "1", maxCredits: String(Math.max(1, Number(form.maxCredits) - (around ? keptCredits : 0))), maxResults: String(SEARCHED),
     gapsWeight: form.gapsWeight === "0" ? "1" : form.gapsWeight, blockedTimes: [...formWith(form, keep).blockedTimes, ...(around ? occupied : [])],
-  }), signal)).schedules.map(toOption);
+  }), signal);
+    noCredit ||= found.diagnostics.find(d => d.includes("no credit for both")) ?? "";
+    const options = found.schedules.map(toOption);
+    return around && kept.length && options.length ? besidePlaced(options) : options;
+  };
 
   const all = await search(required);
   if (all.length) {
@@ -117,8 +134,10 @@ export async function findOptions(input: { term: string; data: ExtractResponse; 
   }
 
   if (kept.length && (await search(required, rules, false)).length) {
+    if (noCredit) return { options: [], text: `${names(required)} can’t be added to your calendar. ${noCredit}${attention}` };
     return { options: [], text: `${names(required)} ${required.length === 1 ? "doesn’t" : "don’t"} fit with ${names(courseIdsOf(kept))} on your calendar. Remove one of those and ask again.${attention}` };
   }
+  if (noCredit) return { options: [], text: `${noCredit}${attention}` };
   // Which courses are in the way, and which single rule (if one is enough) they need dropped.
   const alone = required.length === 1 ? [undefined] : await Promise.all(required.map(async id => (await search([id]))[0]));
   const fits = required.filter((_, i) => alone[i]), blocked = required.filter((_, i) => !alone[i]);

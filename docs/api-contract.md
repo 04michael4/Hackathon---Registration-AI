@@ -195,6 +195,20 @@ curl "http://localhost:8080/api/courses?term=2027-SPRING&q=data%20structures&siz
 
 ---
 
+## 3a. `GET /api/courses/suggest`
+
+**Status: ✅ Implemented, verified (2027-01-02).** Code: `CourseController` / `CourseService.suggest` / `CourseQuery.rank`; tests `CourseControllerTest`, `CourseQueryRankTest`.
+
+**Purpose:** suggestions while the student types in the course search. No AI, and normally no database query: it ranks the course list the backend keeps in memory.
+
+**Query parameters:** `term` (required), `q` (required, 2–100 characters), `subject` (optional, letters), `limit` (1–20, default 8).
+
+**Response** (`200 OK`): `{ "items": [{ "courseId": "CSE-109", "title": "Systems Software", "credits": 4 }] }`, best match first: whole code, number or title; start of the code; start of the title or number; starts of words; text anywhere. Ties are ordered by course ID. Spaces, hyphens, case and leading zeros in a code don't matter.
+
+**Status codes:** `200` (empty `items` if nothing matches); `400` for invalid parameters; `404` for an unknown term; `503` if the catalog is unavailable.
+
+---
+
 ## 4. `GET /api/courses/{courseId}`
 
 **Status: ✅ Implemented, verified (2026-10-16).** Sections are ordered by CRN and **also include `componentType`, `lectureLink` (the lecture's CRN for a lab/recitation, `null` for a lecture) and `credits`**, so the manual-mode calendar can pair lectures with labs. Stored descriptions and instructor names are reloaded through the same read-only datasource; absent descriptions remain null and absent instructors remain an empty list. `503` if no catalog is configured. Module: Backend API (+ Data).
@@ -250,6 +264,12 @@ Only an explicit stored `OPEN`, `CLOSED` or `UNKNOWN` availability label is used
 **`conditions`** (added 2026-10-17, additive): what the application has **not verified** about taking this course. Each item has `code` (`PREREQUISITE`, `COREQUISITE`, `CLASS_STANDING`, `LEVEL`, `COLLEGE`, `MAJOR`, `DEPARTMENT_APPROVAL`, `ENROLLMENT_RESTRICTION`, `CREDIT_EXCLUSION`, `ARRANGED_MEETING`, `COMMON_EXAMS`, `LINKED_COMPONENTS`, `CROSS_LISTING`, `SECTION_TYPE`, `NOT_CHECKED`), a `message` for the student, `evidenceLevel` (`BANNER`, `CATALOG`, `USER_CLARIFICATION` or `TEAM_POLICY`; user-supplied evidence is never labelled Registrar-verified) and `outcome` (always `UNVERIFIED` today: the student is not checked against it). The list is ordered by `code` kind, then message, and is **empty when the catalog has none** (the verified snapshot `catalog_api` has no conditions). An empty list is not a promise that the student may register, and a condition list never means "eligible". The frontend should show the conditions with the course and must not describe a schedule as ready to register. Schedule endpoints do not return conditions yet.
 
 **`ratingHistory`** (added 2026-10-18, additive; 🟡 implemented): the **stored** yearly ratings of the instructors who teach a section of this course this term, one item per instructor who has any, ordered by name; `[]` without ratings data or outside `DB_CATALOG_SCHEMA=catalog_serving`. Each year has `year` (calendar year the ratings were given), `quality` and `difficulty` (averages, 1.00 to 5.00; 5 is best quality / hardest), `ratings` (how many ratings the averages rest on) and `lowSample` (`true` when the source marks the year as a low sample). Oldest first; years without ratings are absent. Nothing is predicted or smoothed here; the term's prediction stays in `instructorRatings`. Source: `professor_ratings.instructor_year_rating`, joined on the Banner instructor name; this is the backend's one read outside `catalog_serving` (the read-only role already has `SELECT` on it), and a `catalog_serving` view over it would restore the single-schema rule. Unavailable data gives `[]`, never an error.
+
+**`observedRatings`** (added 2027-01-02, additive): the Rate My Professors profile of each of this term's instructors that has one, ordered by name; `[]` without ratings data. Items have `name` (as in `instructors`), `rating` and `difficulty` (1.0 to 5.0, `null` for a profile without reviews), `wouldTakeAgainPercent` (nullable), `ratingCount`, `lowSample`, `profileUrl`, `department` (as the profile lists it), `matchConfirmed` (`false`: accepted because the name is exact and unique at Lehigh, no person checked it) and `fetchedAt`. These are students' real ratings; never mix them with `instructorRatings`, which are predictions. An instructor whose match is unsure is absent. Source: `professor_ratings.professor_overview` and `instructor_rating`.
+
+**`requirements`** (added 2027-01-02, additive, nullable): `{ prerequisiteStatus, prerequisiteRule, prerequisiteSourceText, corequisiteStatus, restrictionStatus, crossListings: [{ courseId, verified }] }`. A status is `RULE_DEFINED`, `TEXT_ONLY`, `NONE_LISTED`, `USER_CONFIRMED_NONE` or `null` (not recorded, which is not "none"). `prerequisiteRule` is a tree: a group `{ op: "AND" | "OR", args: [...] }` or a course `{ courseId, title, concurrent }`; every node has all five fields, with `null`, `[]` or `false` where one does not apply. It is `null` unless the whole stored rule is understood; the sentence in `conditions` is then the only text. `prerequisiteSourceText` is Banner's own wording, including its grade codes. Nothing here is checked against the student. Source: `catalog_research` (`requirement_status`, `eligibility_rule`, `course_alias`, `catalog_course`), limited to served courses; like `ratingHistory` this is a read outside `catalog_serving`, and a failure leaves the field `null`.
+
+**Not sent:** seat and waitlist counts, attributes, textbooks and fees have no source the application can read. The website's `CourseDetail` type accepts an optional `sections[].enrollment` (`maximum`, `enrolled`, `waitlistCapacity`, `waitlisted`, `asOf`, all nullable) for when one exists.
 
 **Status codes:** `200`; `400` if `term` is missing; `404` if the course or term is unknown.
 
@@ -542,7 +562,7 @@ Explanations require `AI_PROVIDER=gemini` or `claude` and a configured key. In `
 | `totalCredits`, `overload` | number, boolean | As in endpoint 6 |
 | `score`, `scoreBreakdown` | number, object | Same scoring as generated schedules |
 | `complete` | boolean | `true` when there are no issues: a usable schedule |
-| `issues` | object[] | `{ type, severity, crns[], message }`. `severity` `CONFLICT` (show red): `TIME_CONFLICT`, `BLOCKED_TIME`, `DUPLICATE_COURSE`, `DUPLICATE_COMPONENT`, `OVER_MAX_CREDITS`, `UNKNOWN_SECTION`. `INCOMPLETE` (show a prompt): `MISSING_LINKED_SECTION` (e.g. "CSE-007 lecture 12275 needs a LAB."), `LINKED_WITHOUT_LECTURE`, `REQUIRED_COURSE_MISSING`, `UNDER_MIN_CREDITS`. |
+| `issues` | object[] | `{ type, severity, crns[], message }`. `severity` `CONFLICT` (show red): `TIME_CONFLICT`, `BLOCKED_TIME`, `DUPLICATE_COURSE`, `DUPLICATE_COMPONENT`, `CREDIT_EXCLUSION` (two courses with no credit for both, e.g. ECO-325 and MKT-325), `OVER_MAX_CREDITS`, `UNKNOWN_SECTION`. `INCOMPLETE` (show a prompt): `MISSING_LINKED_SECTION` (e.g. "CSE-007 lecture 12275 needs a LAB."), `LINKED_WITHOUT_LECTURE`, `REQUIRED_COURSE_MISSING`, `UNDER_MIN_CREDITS`. |
 | `candidates` | object[] | One per unplaced section of the courses in play: `{ crn, courseId, fits, completesLecture, reasons[] }`. Grey out where `fits` is `false` and show `reasons`. Highlight where `completesLecture` is `true` (the labs a placed lecture still needs). |
 
 **Status codes:** `200`; `400` for validation errors; `422` for an unknown term or course; `503` if no catalog is configured.
@@ -594,6 +614,10 @@ demo catalog), and are not a commitment: they may change or disappear after the 
 
 | Date | Change | By |
 |---|---|---|
+| 2027-01-02 | Endpoint 4 `conditions`: a `COLLEGE`, `MAJOR` or `LEVEL` rule that excludes students now reads "Not open to ..."; it was wrongly worded "Open to ... only". No field or shape changed. | Claude Code for Michael |
+| 2027-01-02 | **Contract change (additive).** Endpoint 4 gains `observedRatings` (real Rate My Professors ratings) and nullable `requirements` (prerequisite AND/OR tree, "none listed" statuses, reported cross-listings) for the redesigned course details dialog. No existing field changed. Read from `professor_ratings` and `catalog_research`. | Claude Code for Michael |
+| 2027-01-02 | **Contract change (additive).** New endpoint 3a, `GET /api/courses/suggest`. Endpoint 3 now lists partial code matches ("CSE 10" finds CSE 109) when nothing matches exactly; before, it returned nothing. | Claude Code for Michael |
+| 2027-01-02 | **Contract change (additive).** Endpoint 8 `issues[].type` gains `CREDIT_EXCLUSION` (severity `CONFLICT`), reported once per pair instead of `TIME_CONFLICT`. Endpoints 6 and 9 and `/api/schedules/explain` no longer put two courses in one schedule when the catalog says "No credit for both this course and ...". | Claude Code for Michael |
 | 2026-12-26 | **Contract change (additive).** Endpoint 10 response gains optional `planRequest` for requests to take courses. | Claude Code for Michael |
 | 2026-12-26 | **Contract change (additive).** New endpoint 10, `POST /api/chat`: course questions answered from the catalog. | Claude Code for Michael |
 | 2026-12-26 | `AI_PROVIDER=gemini` added for endpoint 5 and `/api/schedules/explain`. No request, response or error shape changed. | Claude Code for Michael |

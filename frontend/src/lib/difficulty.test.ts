@@ -7,7 +7,7 @@ const rated = (difficulty: number | null, quality: number | null = 4): Instructo
 const section = (crn: string, lectureLink: string | null, instructorRatings: InstructorRating[]) =>
   ({ crn, sectionCode: crn.slice(-3), componentType: lectureLink ? "LAB" : "LECTURE", lectureLink, credits: 0, status: "OPEN" as const, instructors: [], instructorRatings, meetings: [] });
 const detail = (sections: CourseDetail["sections"], courseDifficulty: number | null = null): CourseDetail => ({
-  courseId: "TEST-101", subject: "TEST", number: "101", title: "Synthetic", credits: 4, description: null, conditions: [], ratingHistory: [], sections,
+  courseId: "TEST-101", subject: "TEST", number: "101", title: "Synthetic", credits: 4, description: null, conditions: [], ratingHistory: [], observedRatings: [], requirements: null, sections,
   predictedRating: courseDifficulty === null ? null : { quality: 3.5, difficulty: courseDifficulty, confidence: "LOW", basis: "PREDICTED", sectionsPredicted: 1, sections: 1 },
 });
 

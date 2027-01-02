@@ -74,9 +74,23 @@ public final class SelectionChecker {
 						+ " sections placed (" + String.join(", ", crns) + "). Keep one."));
 			}
 		}
+		List<String> placedCourses = placed.stream().map(SectionOption::courseId).distinct().toList();
+		for (int i = 0; i < placedCourses.size(); i++) {
+			for (int j = i + 1; j < placedCourses.size(); j++) {
+				String a = placedCourses.get(i);
+				String b = placedCourses.get(j);
+				if (coursesById.get(a).excludes(coursesById.get(b))) {
+					conflicts.add(issue(SelectionIssue.Type.CREDIT_EXCLUSION,
+							crns(placed.stream().filter(s -> s.courseId().equals(a) || s.courseId().equals(b)).toList()),
+							"There is no credit for both " + a + " and " + b + ". Keep one."));
+				}
+			}
+		}
 		for (int i = 0; i < placed.size(); i++) {
 			for (int j = i + 1; j < placed.size(); j++) {
-				if (overlaps(placed.get(i), placed.get(j))) {
+				// Courses that exclude each other are already reported; their times don't matter.
+				if (!coursesById.get(placed.get(i).courseId()).excludes(coursesById.get(placed.get(j).courseId()))
+						&& overlaps(placed.get(i), placed.get(j))) {
 					conflicts.add(issue(SelectionIssue.Type.TIME_CONFLICT,
 							List.of(placed.get(i).crn(), placed.get(j).crn()),
 							label(placed.get(i)) + " and " + label(placed.get(j)) + " meet at the same time."));
@@ -162,8 +176,11 @@ public final class SelectionChecker {
 								+ same.getFirst().crn() + " placed.");
 					}
 				}
+				selection.placed.stream().map(SectionOption::courseId).distinct()
+					.filter(id -> course.excludes(coursesById.get(id)))
+					.forEach(id -> reasons.add("There is no credit for both " + course.courseId() + " and " + id + "."));
 				for (SectionOption other : selection.placed) {
-					if (overlaps(section, other)) {
+					if (!course.excludes(coursesById.get(other.courseId())) && overlaps(section, other)) {
 						reasons.add("Meets at the same time as " + label(other) + ".");
 					}
 				}

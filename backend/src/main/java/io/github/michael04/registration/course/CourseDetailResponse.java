@@ -11,19 +11,22 @@ import java.util.List;
  * @param predictedRating the rating predicted for the term from earlier terms' opinions, or {@code null} when none exists
  * @param conditions what the application has not verified about taking this course; empty when the catalog has none (never means "eligible")
  * @param ratingHistory the stored yearly ratings of this term's instructors, by name; empty without ratings data
+ * @param observedRatings the Rate My Professors profile of each of this term's instructors that has one, by name
+ * @param requirements structured requirements, or {@code null} when the catalog has none (never means "no requirements")
  */
 public record CourseDetailResponse(String courseId, String subject, String number, String title, int credits,
 		String description, List<Section> sections, List<CourseCondition> conditions, PredictedRating predictedRating,
-		List<InstructorRatingHistory> ratingHistory) {
+		List<InstructorRatingHistory> ratingHistory, List<ObservedRating> observedRatings, CourseRequirements requirements) {
 
 	public CourseDetailResponse {
 		conditions = conditions == null ? List.of() : List.copyOf(conditions);
 		ratingHistory = ratingHistory == null ? List.of() : List.copyOf(ratingHistory);
+		observedRatings = observedRatings == null ? List.of() : List.copyOf(observedRatings);
 	}
 
 	public CourseDetailResponse(String courseId, String subject, String number, String title, int credits, String description,
 			List<Section> sections) {
-		this(courseId, subject, number, title, credits, description, sections, List.of(), null, List.of());
+		this(courseId, subject, number, title, credits, description, sections, List.of(), null, List.of(), List.of(), null);
 	}
 
 	/**

@@ -401,6 +401,32 @@ class BacktrackingScheduleSolverTest {
 	}
 
 	@Test
+	void generatedCatalogsWithExcludedPairsStillGetTheTrueBest() {
+		Random random = new Random(7);
+		int pairWouldHaveFit = 0;
+		for (int i = 0; i < 200; i++) {
+			ScheduleProblem plain = randomSmallProblem(random);
+			// The first and last course exclude each other; only one of them says so.
+			List<CourseOption> courses = new ArrayList<>(plain.courses());
+			CourseOption first = courses.getFirst();
+			courses.set(0, new CourseOption(first.courseId(), first.required(), first.sections(),
+					Set.of(courses.getLast().courseId())));
+			ScheduleProblem problem = new ScheduleProblem(courses, plain.constraints(), plain.soft(), plain.maxResults());
+			ScheduleResult result = SOLVER.solve(problem);
+
+			assertValid(problem, result);
+			List<Long> best = bruteForceKeys(problem);
+			assertEquals(best.subList(0, Math.min(problem.maxResults(), best.size())),
+					result.schedules().stream().map(s -> EngineFixtures.rankKey(problem, s)).toList(), "problem " + i);
+			assertEquals(result, SOLVER.solve(shuffled(problem, new Random(i))), "problem " + i);
+			if (bruteForceKeys(plain).size() > best.size()) {
+				pairWouldHaveFit++;
+			}
+		}
+		assertTrue(pairWouldHaveFit > 20, "problems where the rule matters: " + pairWouldHaveFit);
+	}
+
+	@Test
 	void sevenCoursesWithTenSectionsEachSolveWellUnderASecond() {
 		ScheduleProblem problem = generatedProblem(new Random(42), 7, 10, 0);
 
@@ -479,7 +505,7 @@ class BacktrackingScheduleSolverTest {
 		for (CourseOption course : problem.courses()) {
 			List<SectionOption> sections = new ArrayList<>(course.sections());
 			Collections.shuffle(sections, random);
-			courses.add(new CourseOption(course.courseId(), course.required(), sections));
+			courses.add(new CourseOption(course.courseId(), course.required(), sections, course.excludedCourseIds()));
 		}
 		Collections.shuffle(courses, random);
 		List<Meeting> blocked = new ArrayList<>(problem.constraints().blockedTimes());

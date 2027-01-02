@@ -52,6 +52,13 @@ class CourseRatingsControllerTest {
 							new YearRating(2024, new BigDecimal("3.20"), new BigDecimal("3.40"), 2, true),
 							new YearRating(2025, new BigDecimal("3.90"), new BigDecimal("2.80"), 9, false))) : Map.of();
 				}
+
+				@Override
+				public Map<String, ObservedRating> observedRatings(List<String> instructorNames) {
+					return instructorNames.contains("Testwick, Alder") ? Map.of("Testwick, Alder",
+							new ObservedRating("Testwick, Alder", new BigDecimal("4.4"), new BigDecimal("3.1"), null, 20, false,
+									"https://ratings.example/1", "Computer Science", false, java.time.Instant.parse("2026-10-17T21:38:33Z"))) : Map.of();
+				}
 			};
 		}
 
@@ -89,11 +96,23 @@ class CourseRatingsControllerTest {
 	}
 
 	@Test
+	void detailShowsObservedRatingsApartFromPredictionsAndLeavesUnknownValuesNull() throws Exception {
+		mvc.perform(get("/api/courses/CSE-017").param("term", "2027-SPRING")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.observedRatings[*].name").value(contains("Testwick, Alder")))
+			.andExpect(jsonPath("$.observedRatings[0].rating").value(4.4))
+			.andExpect(jsonPath("$.observedRatings[0].wouldTakeAgainPercent").value(nullValue()))
+			.andExpect(jsonPath("$.observedRatings[0].matchConfirmed").value(false))
+			.andExpect(jsonPath("$.observedRatings[0].fetchedAt").value("2026-10-17T21:38:33Z"));
+	}
+
+	@Test
 	void aCourseWithoutRatingsHasNullAndEmptyLists() throws Exception {
 		mvc.perform(get("/api/courses/MATH-021").param("term", "2027-SPRING")).andExpect(status().isOk())
 			.andExpect(jsonPath("$.predictedRating").value(nullValue()))
 			.andExpect(jsonPath("$.sections[0].instructorRatings").isEmpty())
-			.andExpect(jsonPath("$.ratingHistory").isEmpty());
+			.andExpect(jsonPath("$.ratingHistory").isEmpty())
+			.andExpect(jsonPath("$.observedRatings").isEmpty())
+			.andExpect(jsonPath("$.requirements").value(nullValue()));
 	}
 
 }

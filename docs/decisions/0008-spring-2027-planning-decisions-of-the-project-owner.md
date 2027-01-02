@@ -9,7 +9,7 @@
 | **CSE 303 prerequisite.** Banner's "ECE 201 Or ( CSE 201 Or CSE 202 ) And CSE 109" is read as (ECE 201 or CSE 201 or CSE 202) **and** CSE 109 | Stored as a structured rule; Banner's wording stays as the source text | ✅ database |
 | **CSE 127 / 327.** Follow the current catalog; a student may take both | The older catalog's exclusion stays stored as `SOURCES_CONFLICT` and is not shown | ✅ serving |
 | **CSE 398 topics** are separate courses `CSE-398-042` and `CSE-398-052` | New identity status `TOPIC_SEPARATE_OFFERING`; both become `CONDITIONAL` and served; the backend accepts the topic suffix in a course id (`GET /api/courses/CSE-398-042`) and keeps the course number `398` | ✅ database, serving, backend |
-| **ECO 325 / MKT 325 are one class** under two codes, taken once, never both in a schedule, never in conflict with each other | Stored as a no-double-credit pair both ways; students see "No credit for both this course and …" | 🟡 shown only: the scheduler still allows both and reports their identical times as a conflict. Needs a backend/engine change (the exclusion handling of [ADR-0004](0004-proposed-class-standing-eligibility.md) point 5) |
+| **ECO 325 / MKT 325 are one class** under two codes, taken once, never both in a schedule, never in conflict with each other | Stored as a no-double-credit pair both ways; students see "No credit for both this course and …" | ✅ enforced by the engine since 2027-01-02 ([ADR-0010](0010-enforce-credit-exclusions-in-the-engine.md)) |
 | **Non-CSE requirements are collected** and the courses become `CONDITIONAL` | Done from Banner Class Details (not the public catalog pages): 28 of 30 courses (PRs 14 and 15) | ✅ database |
 | **Instructor note.** The "names withheld" note is out of date | The unresolved-item note points to `professor_ratings` | ✅ database |
 | **Common evening exams warn only** (ECO 001, MATH 022, 052, 205, 231) | A `COMMON_EXAMS` condition lists the dates; exams are not meetings and not conflicts | ✅ serving |
@@ -21,4 +21,4 @@
 ## Consequences
 - 68 courses are served (40 CSE + 2 CSE 398 topics + 26 non-CSE).
 - **Contract change (additive):** a course id may carry a topic suffix, `^[A-Z]+-[0-9]+(-[0-9]+)?$`; the API's `number` stays `398`. The AI course resolver is **not** updated: a typed "CSE 398" now matches two courses.
-- Open for the backend/engine owners: the ECO/MKT "never both" rule, per-section credits (MATH 312/334), shared labs (CHM 030) and lab-only courses (PHY 012).
+- Open for the backend/engine owners: per-section credits (MATH 312/334), shared labs (CHM 030) and lab-only courses (PHY 012).

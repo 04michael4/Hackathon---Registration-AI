@@ -49,6 +49,9 @@ export interface CourseSummary {
   predictedRating: PredictedRating | null;
 }
 
+/** One line of the search suggestions. */
+export type CourseSuggestionItem = Pick<CourseSummary, "courseId" | "title" | "credits">;
+
 export interface CourseSearchResponse {
   items: CourseSummary[];
   page: number;
@@ -70,10 +73,29 @@ export interface CourseDetail extends Omit<CourseSummary, "sectionCount"> {
     instructors: string[];
     instructorRatings: InstructorRating[];
     meetings: { days: string[]; start: string; end: string; location: string | null }[];
+    enrollment?: Enrollment | null;
   }[];
   /** Yearly history of this term's instructors; empty when the backend has no ratings data. */
   ratingHistory: InstructorRatingHistory[];
+  /** Rate My Professors profiles of this term's instructors; an instructor without one is absent. */
+  observedRatings: ObservedRating[];
+  /** Null when the catalog has no structured requirements, which never means there are none. */
+  requirements: CourseRequirements | null;
 }
+
+/** Real student ratings as last read from Rate My Professors, never a prediction. */
+export interface ObservedRating {
+  name: string; rating: number | null; difficulty: number | null; wouldTakeAgainPercent: number | null; ratingCount: number;
+  lowSample: boolean; profileUrl: string; department: string | null; matchConfirmed: boolean; fetchedAt: string | null;
+}
+/** A group (`op` and `args`) or one course (`courseId`), with AND and OR as stored. */
+export interface PrerequisiteRule { op: "AND" | "OR" | null; args: PrerequisiteRule[]; courseId: string | null; title: string | null; concurrent: boolean }
+export interface CourseRequirements {
+  prerequisiteStatus: string | null; prerequisiteRule: PrerequisiteRule | null; prerequisiteSourceText: string | null;
+  corequisiteStatus: string | null; restrictionStatus: string | null; crossListings: { courseId: string; verified: boolean }[];
+}
+/** Seat counts for one section. The backend has no source for them yet and never sends this; null counts are unknown, not zero. */
+export interface Enrollment { maximum: number | null; enrolled: number | null; waitlistCapacity: number | null; waitlisted: number | null; asOf: string | null }
 
 export const DAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"] as const;
 export type Day = (typeof DAYS)[number];

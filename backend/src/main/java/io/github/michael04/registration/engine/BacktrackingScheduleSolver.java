@@ -13,7 +13,8 @@ import java.util.Objects;
  * <li>Expand each course into bundles; drop bundles that conflict internally or overlap a blocked
  * time.</li>
  * <li>Search required courses first, then optional ones (each may also be skipped), courses with
- * the fewest bundles first. Branches are cut on a time conflict, on the credit range, and when
+ * the fewest bundles first. Branches are cut on a time conflict, on two courses that exclude each
+ * other, on the credit range, and when
  * their lower-bound penalty can't beat the current K-th best.</li>
  * <li>Stop after {@code nodeLimit} search nodes and report {@code searchLimitReached}.</li>
  * </ol>
@@ -60,7 +61,7 @@ public final class BacktrackingScheduleSolver implements ScheduleSolver {
 			.toList();
 		for (CourseOption course : required) {
 			List<CourseOption> relaxed = problem.courses().stream()
-				.map(c -> c == course ? new CourseOption(c.courseId(), false, c.sections()) : c)
+				.map(c -> c == course ? c.withRequired(false) : c)
 				.toList();
 			ScheduleProblem relaxedProblem = new ScheduleProblem(relaxed, problem.constraints(), problem.soft(),
 					problem.maxResults());
@@ -76,7 +77,7 @@ public final class BacktrackingScheduleSolver implements ScheduleSolver {
 	private record Option(Bundle bundle, int index, int earlyMinutes, int lateMinutes, int dayMask) {
 	}
 
-	private record Slot(String courseId, boolean required, List<Option> options, int minCredits, int maxCredits) {
+	private record Slot(CourseOption course, String courseId, boolean required, List<Option> options, int minCredits, int maxCredits) {
 	}
 
 	private record Candidate(long value, List<Option> chosen, int credits, int earlyMinutes, int lateMinutes,
@@ -170,7 +171,7 @@ public final class BacktrackingScheduleSolver implements ScheduleSolver {
 				int min = options.stream().mapToInt(o -> o.bundle().credits()).min().orElseThrow();
 				int max = options.stream().mapToInt(o -> o.bundle().credits()).max().orElseThrow();
 				(course.required() ? required : optional)
-					.add(new Slot(course.courseId(), course.required(), options, min, max));
+					.add(new Slot(course, course.courseId(), course.required(), options, min, max));
 			}
 			// Fewest options first finds dead ends early; courseId breaks ties.
 			Comparator<Slot> order = Comparator.<Slot>comparingInt(s -> s.options().size()).thenComparing(Slot::courseId);
@@ -218,6 +219,7 @@ public final class BacktrackingScheduleSolver implements ScheduleSolver {
 
 		private void buildConflictTable() {
 			List<Option> all = new ArrayList<>();
+			List<CourseOption> courseOf = new ArrayList<>();
 			for (int s = 0; s < slots.size(); s++) {
 				Slot slot = slots.get(s);
 				List<Option> indexed = new ArrayList<>();
@@ -226,14 +228,16 @@ public final class BacktrackingScheduleSolver implements ScheduleSolver {
 							option.lateMinutes(), option.dayMask());
 					indexed.add(withIndex);
 					all.add(withIndex);
+					courseOf.add(slot.course());
 				}
-				slots.set(s, new Slot(slot.courseId(), slot.required(), List.copyOf(indexed), slot.minCredits(),
+				slots.set(s, new Slot(slot.course(), slot.courseId(), slot.required(), List.copyOf(indexed), slot.minCredits(),
 						slot.maxCredits()));
 			}
 			conflicts = new boolean[all.size()][all.size()];
 			for (int i = 0; i < all.size(); i++) {
 				for (int j = i + 1; j < all.size(); j++) {
-					boolean conflict = all.get(i).bundle().conflictsWith(all.get(j).bundle());
+					boolean conflict = courseOf.get(i).excludes(courseOf.get(j))
+							|| all.get(i).bundle().conflictsWith(all.get(j).bundle());
 					conflicts[i][j] = conflict;
 					conflicts[j][i] = conflict;
 				}
@@ -356,7 +360,12 @@ public final class BacktrackingScheduleSolver implements ScheduleSolver {
 			boolean explained = false;
 			for (int a = 0; a < required.size(); a++) {
 				for (int b = a + 1; b < required.size(); b++) {
-					if (alwaysConflict(required.get(a), required.get(b))) {
+					if (required.get(a).course().excludes(required.get(b).course())) {
+						diagnostics.add(required.get(a).courseId() + " and " + required.get(b).courseId()
+								+ " can't both be taken: there is no credit for both. Keep one.");
+						explained = true;
+					}
+					else if (alwaysConflict(required.get(a), required.get(b))) {
 						diagnostics.add(required.get(a).courseId() + " and " + required.get(b).courseId()
 								+ " conflict in every combination.");
 						explained = true;

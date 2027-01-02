@@ -5,9 +5,9 @@ import { CatalogMetadata } from "./CatalogMetadata";
 import { ConnectedPlanner } from "./ConnectedPlanner";
 
 const runtimeFiles = [
+  "planner-logic.js",
   "data.js",
   "degree-ai.js",
-  "planner-logic.js",
   "semester.js",
   "degree.js",
   "ai-widget.js",

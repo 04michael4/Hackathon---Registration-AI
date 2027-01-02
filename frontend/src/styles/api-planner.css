@@ -30,6 +30,19 @@
 .api-search-control .button { height: 35px; min-height: 35px; padding: 0 14px; font-size: 12px; }
 .api-search .api-subject-label { font-size: 10px; }
 .api-subject-label input { height: 45px; }
+/* Suggestions while typing: over the calendar, never pushing it down. */
+.api-search-field { position: relative; min-width: 0; }
+.course-suggest { position: absolute; z-index: 26; top: calc(100% + 6px); left: 0; right: 0; overflow: hidden; border: 1px solid var(--theme-muted); border-radius: 10px; background: var(--theme-white); box-shadow: 0 16px 28px var(--theme-shadow); font-size: 13px; }
+.course-suggest ul { max-height: min(352px, 50vh); margin: 0; padding: 5px; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.course-suggest li { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 11px 10px; border-radius: 7px; cursor: pointer; }
+.course-suggest li[aria-selected="true"] { background: var(--theme-tint); }
+.course-suggest li strong { color: var(--theme-brown); }
+.course-suggest li small { color: var(--theme-muted); font-size: 11px; white-space: nowrap; }
+.course-suggest mark { padding: 0; border-radius: 2px; background: color-mix(in srgb, var(--theme-accent) 32%, transparent); color: inherit; }
+.course-suggest > p { margin: 0; padding: 14px 15px; color: var(--theme-muted); }
+.course-suggest[aria-busy="true"] li { opacity: .7; }
+.course-suggest-more { display: block; width: 100%; padding: 10px 15px; overflow: hidden; border: 0; border-top: 1px solid var(--theme-line); background: var(--theme-surface); color: var(--theme-brown); font: 600 12px "DM Sans", sans-serif; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.course-suggest-more:hover, .course-suggest-more:focus-visible { background: var(--theme-accent-tint); }
 .api-search-dropdown { position: absolute; z-index: 25; top: 100%; left: 0; right: 0; margin-top: 12px; padding: 14px; border: 1px solid var(--theme-muted); border-radius: 12px; background: white; box-shadow: 0 16px 28px #30251e18; max-height: 520px; overflow: auto; }
 .api-search-dropdown > .api-row { color: var(--theme-muted); font-size: 11px; }
 .api-close { border: 0; background: transparent; color: var(--theme-muted); font-size: 22px; padding: 0 5px; }
@@ -66,7 +79,6 @@
 .api-calendar-ghost { position: absolute; z-index: 2; left: calc(var(--calendar-gutter) + var(--event-day) * ((100% - var(--calendar-gutter)) / var(--calendar-days)) + var(--lane, 0) * ((100% - var(--calendar-gutter)) / var(--calendar-days) / var(--lanes, 1)) + 3px); width: calc((100% - var(--calendar-gutter)) / var(--calendar-days) / var(--lanes, 1) - 6px); top: calc(var(--event-top) * var(--calendar-hour)); height: calc(var(--event-height) * var(--calendar-hour)); min-height: 22px; padding: 7px; border: 2px dashed var(--theme-brown); border-radius: 6px; background: color-mix(in srgb, var(--theme-white) 82%, transparent); color: var(--theme-brown); overflow: hidden; font-size: 11px; }
 .api-calendar-ghost span, .api-calendar-ghost small { display: block; }
 .api-week.is-drop-target .api-calendar-scroll { outline: 2px dashed var(--theme-brown); outline-offset: 2px; }
-.api-section-package { padding: 10px 0; border-top: 1px solid var(--theme-line); }.api-section-package > span { display: flex; flex-direction: column; gap: 3px; }.api-section-package small { color: var(--theme-muted); }
 .api-section-list { padding-left: 18px; font-size: 11px; }.api-section-list:empty { display: none; }.api-section-list li { padding: 5px 0; }.api-section-list button { margin-left: 10px; border: 1px solid var(--theme-line); background: white; border-radius: 5px; }
 .api-week > p { color: var(--theme-muted); font-size: 11px; }
 .api-course-dialog, .api-calendar-dialog { border: 1px solid var(--theme-line); border-radius: 14px; padding: 24px; margin: auto; max-width: min(950px, 95vw); width: 95vw; max-height: 90vh; overflow: auto; background: var(--theme-white); color: var(--theme-ink); }
@@ -74,15 +86,6 @@
 .api-course-dialog::backdrop, .api-calendar-dialog::backdrop { background: #21181088; }
 .api-actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 18px 0; }.api-actions .button { font-size: 12px; }
 .api-prototype-label { color: var(--theme-brown); }.api-saved { display: contents; }
-.api-degree-term .api-degree-status { display: block; margin: 0; padding: 5px 8px; font-size: 10px; line-height: 1.4; color: var(--theme-muted); }
-.api-degree-course .degree-course-info { width: 100%; cursor: pointer; }
-.api-degree-term .degree-term-empty { line-height: 1.5; }
-@media(max-width: 600px) {
-  .api-degree-term { position: relative; }
-  .api-degree-term > .degree-calendar-link { position: absolute; top: 4px; right: 22px; width: 22px; min-height: 22px; height: 22px; padding: 0; margin: 0; border: 0; background: transparent; color: var(--theme-white); font-size: 0; }
-  .api-degree-term > .degree-calendar-link::after { content: "↗"; font-size: 14px; }
-  .api-degree-term .degree-term-heading h3 { padding-right: 24px; }
-}
 @media(max-width: 1200px) { .api-planner-columns.is-assistant-open { grid-template-columns: minmax(0,1fr); }.api-plan-panel { grid-row: 1; }.api-planner-columns.is-assistant-open .api-plan-panel { max-height: 65vh; overflow: auto; } }
 @media(max-width: 600px) { .api-semester-main.manual-planner { padding: 12px; }.api-search { grid-template-columns: minmax(0,1fr); gap: 7px; }.api-search .api-subject-label { flex-direction: row; align-items: center; justify-content: start; gap: 8px; }.api-subject-label input { height: 29px; width: 130px; font-size: 10px; }.api-course-results { grid-template-columns: 1fr; }.api-week .schedule-tools { gap: 4px; }.api-week .schedule-tools .button { padding: 0 8px; height: 32px; font-size: 11px; }.api-calendar-days strong { font-size: 9px; }.api-term-label select { max-width: 205px; font-size: 12px; } }
 
@@ -130,7 +133,6 @@
 .api-dialog-bar { position: sticky; top: 0; z-index: 5; display: flex; justify-content: flex-end; height: 0; }
 .api-dialog-close { width: 36px; height: 36px; margin: -8px -8px 0 0; padding: 0; border: 1px solid var(--theme-line); border-radius: 50%; background: var(--theme-white); color: var(--theme-ink); font-size: 22px; line-height: 1; cursor: pointer; }
 .api-dialog-close:hover, .api-dialog-close:focus-visible { background: var(--theme-tint); }
-.api-course-dialog .catalog-course-details > h2 { padding-right: 44px; }
 
 /* Right-click swap menu. */
 .section-menu { position: fixed; z-index: 1000; left: var(--menu-left, 0); top: var(--menu-top, 0); width: min(340px, calc(100vw - 16px)); max-height: 65vh; overflow: auto; padding: 6px; border: 1px solid var(--theme-line); border-radius: 10px; background: var(--theme-white); box-shadow: 0 10px 28px #2118102e; font-size: 12px; }

@@ -9,13 +9,17 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import io.github.michael04.registration.common.preferences.CreditLimits;
 import io.github.michael04.registration.common.preferences.SchedulePreferences;
 import io.github.michael04.registration.common.preferences.SoftPreferences;
 import io.github.michael04.registration.course.CatalogSection;
+import io.github.michael04.registration.course.ConditionCatalog;
 import io.github.michael04.registration.course.CourseSummary;
+import io.github.michael04.registration.course.CreditExclusions;
 import io.github.michael04.registration.engine.CourseOption;
 import io.github.michael04.registration.engine.SectionOption;
 import io.github.michael04.registration.schedule.GenerateScheduleResponse.MeetingResponse;
@@ -26,6 +30,17 @@ import io.github.michael04.registration.schedule.integration.SchedulingEngine;
 
 @Component
 public class EngineMapper {
+	private final ObjectProvider<ConditionCatalog> conditionCatalogs;
+
+	@Autowired
+	public EngineMapper(ObjectProvider<ConditionCatalog> conditionCatalogs) {
+		this.conditionCatalogs = conditionCatalogs;
+	}
+
+	/** For callers and tests that have no condition catalog: no course then excludes another. */
+	public EngineMapper() {
+		this(null);
+	}
 
 	/** Input for {@code generate}, which also enforces the optional-course limit (it multiplies the search). */
 	public PreparedInput prepare(GenerateScheduleRequest request, Set<String> required,
@@ -64,9 +79,11 @@ public class EngineMapper {
 		if (!includeClosedSections) {
 			eligible.keySet().retainAll(usableWithoutClosed(eligible.values()));
 		}
+		var conditions = conditionCatalogs == null ? null : conditionCatalogs.getIfAvailable();
 		var inputs = courses.keySet().stream().sorted()
 			.map(id -> new SchedulingEngine.Course(id, required.contains(id), eligible.values().stream()
-				.filter(section -> id.equals(section.courseId())).map(this::toSection).toList()))
+				.filter(section -> id.equals(section.courseId())).map(this::toSection).toList(),
+				conditions == null ? Set.of() : CreditExclusions.excludedCourseIds(conditions.conditionsFor(term, id))))
 			.toList();
 		var hard = preferences.hardConstraints();
 		var constraints = new SchedulingEngine.Constraints(hard.minCredits(), hard.maxCredits(),

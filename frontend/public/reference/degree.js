@@ -1,4 +1,4 @@
-/* Connected four-year planning and advisor review. Uses the shared Syllo store. */
+/* Connected degree planning and advisor review. Uses the shared Syllo store. */
 (() => {
   'use strict';
   let initialized = false;
@@ -8,12 +8,15 @@
   let pickerReturnFocus = null;
   let reviewDraft = '';
   let reviewCourse = '';
-  let courseSearchQuery='',courseSearchOpen=false,courseSearchTerm='spring-2027';
+  let courseSearchQuery='',courseSearchOpen=false,courseSearchTerm='';
   let searchTags=new Set(),profileOpen=false,inspectorOpen=false;
   // Live next-semester facts stay in memory, outside the sample curriculum and browser-persisted demo store.
   let semesterPlan={term:'',name:'',courses:[]};
   const liveMode=()=>document.documentElement.dataset.sylloMode==='api';
-  function liveTermId(){const match=semesterPlan.term.match(/^(\d{4})-(SPRING|FALL)$/);return match?`${match[2].toLowerCase()}-${match[1]}`:api().nextTerm;}
+  // 'focus' shows the semesters around today, 'full' the whole plan. Only what is drawn differs: both read and change the same plan.
+  let view='focus',enterView=false;
+  let timelineNotice='',timelinePending=null;
+  function liveTermId(){const match=semesterPlan.term.match(/^(\d{4})-(SPRING|SUMMER|FALL)$/);return match?`${match[2].toLowerCase()}-${match[1]}`:api().nextTerm;}
   // Multi-select: course ids picked with Shift+click or a marquee box. Never stored in the plan.
   const selected=new Set();
   let marquee=null;
@@ -28,6 +31,11 @@
   const safe = value => api().escape(String(value ?? ''));
   const issueText = issue => typeof issue === 'string' ? issue : issue.message || issue.reason || 'Review this requirement.';
   const termById = id => api().terms.find(term => term.id === id);
+  const STATUS={completed:'Completed','no-record':'No record',ended:'Ended','in-progress':'In progress',upcoming:'Upcoming',planned:'Planned',leave:'Leave of absence'};
+  const statusOf = term => api().statuses()[term.id];
+  const openTerms = () => api().terms.filter(term => !api().closedReason(term));
+  /** The semester "Add to" points at: the student's choice while it is open, else the first open one the live search doesn't own. */
+  function searchTerm(){const open=openTerms();return (open.find(t=>t.id===courseSearchTerm)||open.find(t=>t.season!=='summer'&&!(liveMode()&&t.id===liveTermId()))||open[0])?.id||''}
   const termCourses = term => (api().state.degree[term] || []).filter(id => api().catalog[id]);
   const slotList = () => api().slots || [];
   const termSlots = term => slotList().filter(slot => slot.term === term);
@@ -37,21 +45,6 @@
   const allFutureCourses = () => api().terms.filter(term => !term.past).flatMap(term => termCourses(term.id));
   const slotFilled = slot => api().state.electives[slot.id] && api().catalog[api().state.electives[slot.id]];
   const futureCredits = term => termCourses(term.id).reduce((sum,id) => sum + api().catalog[id].credits,0) + termSlots(term.id).reduce((sum,slot) => sum + (slotFilled(slot)?.credits || 0),0);
-
-  const hiddenTerms = () => Array.isArray(api().state.preferences.hiddenDegreeTerms) ? api().state.preferences.hiddenDegreeTerms : [];
-  function setTermVisibility(ids,visible){
-    api().change(visible?'Add semester to view':'Remove semester from view',state=>{
-      const hidden=new Set(hiddenTerms());ids.forEach(id=>visible?hidden.delete(id):hidden.add(id));
-      state.preferences.hiddenDegreeTerms=[...hidden];
-    });
-  }
-  function renderViewControls(){
-    const hidden=hiddenTerms(),available=api().terms.filter(term=>hidden.includes(term.id));
-    return `<div class="degree-view-controls"><div class="degree-year-buttons" role="group" aria-label="Years to display">${[0,1,2,3].map(year=>{
-      const terms=api().terms.slice(year*2,year*2+2),visible=terms.some(term=>!hidden.includes(term.id));
-      return `<button type="button" data-degree-action="toggle-year" data-year="${year}" aria-pressed="${visible}" title="${visible?'Remove':'Add'} Year ${year+1} ${visible?'from':'to'} view">${visible?'✓':'＋'} Year ${year+1}</button>`;
-    }).join('')}</div><div class="degree-add-semester"><label for="degree-restore-term">Add semester</label><select id="degree-restore-term" ${available.length?'':'disabled'}><option value="">${available.length?'Choose a semester':'All semesters shown'}</option>${available.map(term=>`<option value="${safe(term.id)}">${safe(term.label)}</option>`).join('')}</select><button type="button" data-degree-action="restore-term" ${available.length?'':'disabled'}>＋ Add</button></div></div>`;
-  }
 
   function notify(text) {
     api().state.review.notifications.push({id:`notice-${Date.now()}-${Math.random().toString(36).slice(2,6)}`,text,read:false,createdAt:new Date().toISOString()});
@@ -73,34 +66,40 @@
     const S = api(), audit = S.degreeAudit();
     const historical = S.historicalCredits || 82;
     [...selected].forEach(id=>{if(!isSelectable(id))selected.delete(id)});
-    const focus=document.activeElement?.id;
+    const focus=document.activeElement?.id,scroller=shell.querySelector('.degree-calendar-scroll'),scroll=scroller&&!enterView?[scroller.scrollLeft,scroller.scrollTop]:null;
+    const toPlan=Math.max(0,120-audit.totalCredits),timeline=S.state.timeline,full=view==='full';
     shell.innerHTML = `
       <header class="dp-header">
-        <div class="dp-title"><span class="dp-university ${liveMode()?'api-prototype-label':''}" title="Next semester follows your live semester plan. Other terms and degree requirements use sample data.">${liveMode()?'Next semester synced · Other terms demo':'Lehigh University'}</span><h1>Degree Planner</h1></div>
+        <div class="dp-title"><h1>Degree Planner</h1>
+          <p>Computer Science, B.S. · ${safe(termById(timeline.start)?.label||'')} to ${safe(termById(timeline.end)?.label||'')} <button type="button" class="dp-link" id="dp-edit-timeline" data-degree-action="edit-timeline" aria-haspopup="dialog">Edit timeline</button></p>
+          ${liveMode()?'<span class="api-prototype-label" title="The semester you plan in Plan My Semester is live. Other semesters and degree requirements use sample data.">Next semester synced · Other terms demo</span>':''}</div>
+        <div class="dp-progress"><div class="degree-credit-summary" aria-label="Degree progress"><strong>${historical}/120 credits completed</strong><span>${audit.plannedCredits} planned</span><span>${toPlan} to plan</span></div>
+          <div class="dp-progress-bar" aria-hidden="true"><i class="done" style="width:${Math.min(100,historical/1.2)}%"></i><i class="planned" style="width:${Math.min(100-historical/1.2,audit.plannedCredits/1.2)}%"></i></div></div>
         ${renderProfile()}
       </header>
       <section class="degree-course-search dp-search" aria-label="Search courses, minors and concentrations">
         <div class="dp-search-row">
           <label class="dp-search-input"><span class="syllo-sr-only">Search courses, minors, concentrations and interests</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg><input id="degree-course-query" type="search" placeholder="Search courses, a minor or concentration, or an interest" value="${safe(courseSearchQuery)}" autocomplete="off" aria-controls="degree-course-results" aria-expanded="${courseSearchOpen}" aria-describedby="dp-search-tags-label"></label>
           <div class="dp-search-tags" role="group" aria-labelledby="dp-search-tags-label"><span id="dp-search-tags-label" class="dp-search-tags-label">Filter</span>${SEARCH_TAGS.map(([id,label])=>`<button type="button" class="dp-tag tag-${id}" data-degree-tag="${id}" aria-pressed="${searchTags.has(id)}">${label}</button>`).join('')}</div>
-          <label class="dp-search-term"><span>Add to</span><select id="degree-course-term">${S.terms.filter(term=>!term.past).map(term=>`<option value="${term.id}" ${term.id===courseSearchTerm?'selected':''}>${safe(term.label)}</option>`).join('')}</select></label>
+          <label class="dp-search-term"><span>Add to</span><select id="degree-course-term">${openTerms().map(term=>`<option value="${term.id}" ${term.id===searchTerm()?'selected':''}>${safe(term.label)}</option>`).join('')}</select></label>
         </div>
       </section>
-        <div class="dp-calendar-head">
-          <h2 id="dp-calendar-title">Degree calendar</h2>
+      <div class="dp-calendar-head">
+        <h2 id="dp-calendar-title">${full?'Full plan':'Your next semesters'}</h2>
+        <div class="dp-legend" aria-label="Course color key">${Object.entries(L().CATEGORIES).map(([id,c])=>`<span class="cat-${id}"><i aria-hidden="true"></i>${safe(c.label)}</span>`).join('')}</div>
+        <div class="dp-tools">
           <button type="button" class="button quiet dp-inspector-toggle" data-degree-action="toggle-inspector" aria-expanded="false" aria-controls="dp-inspector">Requirements & staged (${S.state.bucket.length})</button>
-          <p class="dp-hint"><kbd>Shift</kbd>+click or drag a box to select several</p>
-          <div class="dp-legend" aria-label="Course color key">${Object.entries(L().CATEGORIES).map(([id,c])=>`<span class="cat-${id}"><i aria-hidden="true"></i>${safe(c.label)}</span>`).join('')}</div>
           <div class="dp-history" role="group" aria-label="Undo and redo">
             <button type="button" class="dp-icon-button" data-degree-action="undo" ${S.canUndo?'':'disabled'} aria-label="${S.canUndo?`Undo: ${safe(S.undoLabel)}`:'Undo, nothing to undo'}" title="Undo (Ctrl or ⌘ + Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
             <button type="button" class="dp-icon-button" data-degree-action="redo" ${S.canRedo?'':'disabled'} aria-label="${S.canRedo?`Redo: ${safe(S.redoLabel)}`:'Redo, nothing to redo'}" title="Redo (Ctrl or ⌘ + Shift + Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
           </div>
           <button class="dp-icon-button" type="button" data-degree-action="open-degree-ai" aria-label="Open Syllo AI" aria-controls="ai-widget-window" title="Syllo AI">&#10022;</button>
-          ${renderViewControls()}
+          <button type="button" class="button primary dp-view-toggle" id="dp-view-toggle" data-degree-action="toggle-view">${full?'Back to Planner':'View Full Planner'}</button>
         </div>
+      </div>
       <div class="dp-workspace">
       <section class="degree-four-year-plan" aria-labelledby="dp-calendar-title">
-        <div class="degree-calendar-scroll" tabindex="0" role="region" aria-label="Degree calendar, all semesters"><div class="degree-year-grid degree-semester-calendar" style="--visible-terms:${Math.max(1,api().terms.filter(term=>!hiddenTerms().includes(term.id)).length)}">${hiddenTerms().length===api().terms.length?'<div class="degree-view-empty"><p>No semesters shown. Add a year above or restore a semester.</p><button type="button" data-degree-action="show-all">Show all semesters</button></div>':[0,1,2,3].map(year=>renderYear(year)).join('')}</div></div>
+        <div class="degree-calendar-scroll" tabindex="0" role="region" aria-label="${full?'Degree plan, all semesters':'Degree plan, current semesters'}">${full?renderFull():renderFocus()}</div>
         <div class="dp-selection-bar" id="dp-selection-bar" role="region" aria-label="Selected courses" hidden></div>
       </section>
       <aside class="dp-inspector" id="dp-inspector" aria-label="Requirements and course search" hidden>
@@ -110,16 +109,18 @@
       </aside>
       </div>
       <section class="degree-review-callout dp-review ${audit.valid?'ready':''}" aria-label="Plan review">
-        <div class="dp-review-status"><strong>${audit.valid?'Your plan is ready for review.':'Finish your graduation plan.'}</strong><span class="degree-review-status">${safe(reviewLabel())}</span></div>
-        <div class="degree-credit-summary" aria-label="Degree progress"><strong>${historical}/120 credits completed</strong><span>${audit.plannedCredits} planned</span><span>${Math.max(0,120-audit.totalCredits)} to plan</span>${audit.valid?`<span>Graduation · ${safe(audit.graduation)}</span>`:''}</div>
+        <div class="dp-review-status"><strong>${audit.valid?`Your plan is ready for review. Graduation: ${safe(audit.graduation)}`:'Finish your graduation plan.'}</strong><span class="degree-review-status">${safe(reviewLabel())}</span></div>
         ${!audit.valid && audit.issues?.length?`<details class="degree-audit-details dp-issues"><summary>${audit.issues.length} ${audit.issues.length===1?'item needs':'items need'} attention</summary><ul>${audit.issues.map(issue=>`<li>${safe(issueText(issue))}</li>`).join('')}</ul></details>`:''}
         <button class="button primary" type="button" data-degree-action="submit-review" ${!audit.valid || S.state.review.status==='submitted' || S.state.review.status==='approved'?'disabled':''}>${S.state.review.status==='submitted'?'Sent for review':S.state.review.status==='approved'?'Plan approved':'Send to advisor'}<span>→</span></button>
         <p class="degree-demo-note">Demo curriculum and rules for exploring Syllo, not an official Lehigh degree audit.</p>
       </section>`;
+    enterView=false;
+    if(scroll){const next=shell.querySelector('.degree-calendar-scroll');next.scrollLeft=scroll[0];next.scrollTop=scroll[1];}
+    renderTimelineDialog();
     renderCourseResults();
     renderSelectionBar();
     if (pickerSlot) renderPickerResults();
-    if (focus && focus !== 'degree-course-query') document.getElementById(focus)?.focus({preventScroll:true});
+    if (focus && focus !== 'degree-course-query' && !document.activeElement?.closest('#dp-timeline-dialog')) document.getElementById(focus)?.focus({preventScroll:true});
   }
 
   function renderProfile(){
@@ -147,11 +148,11 @@
   function renderSelectionBar(){
     const bar=document.getElementById('dp-selection-bar');if(!bar)return;
     const ids=[...selected];
-    document.querySelectorAll('[data-degree-course]').forEach(card=>{const on=selected.has(card.dataset.degreeCourse);card.classList.toggle('is-selected',on);card.querySelector('.degree-course-info')?.setAttribute('aria-description',on?'Selected':'')});
+    document.querySelectorAll('[data-degree-course]').forEach(card=>{const on=selected.has(card.dataset.degreeCourse);card.classList.toggle('is-selected',on);card.querySelector('.degree-course-info')?.setAttribute('aria-description',on?'Selected':'');card.querySelector('.dp-select')?.setAttribute('aria-pressed',String(on))});
     bar.hidden=!ids.length;
     if(!ids.length){bar.innerHTML='';return}
     const S=api();
-    bar.innerHTML=`<strong>${ids.length} ${ids.length===1?'course':'courses'} selected</strong><label>Move to <select id="dp-move-target"><option value="bucket">Staging area</option>${S.terms.filter(t=>!t.past).map(t=>`<option value="${t.id}">${safe(t.label)}</option>`).join('')}</select></label><button type="button" class="button primary" data-degree-action="move-selected">Move</button><button type="button" class="button quiet" data-degree-action="remove-selected">Remove</button><button type="button" class="button quiet" data-degree-action="clear-selection">Clear</button><small>Drag any selected card to move them all · Delete removes · Esc clears</small>`;
+    bar.innerHTML=`<strong>${ids.length} ${ids.length===1?'course':'courses'} selected</strong><label>Move to <select id="dp-move-target"><option value="bucket">Staging area</option>${openTerms().filter(t=>!(liveMode()&&t.id===liveTermId())).map(t=>`<option value="${t.id}">${safe(t.label)}</option>`).join('')}</select></label><button type="button" class="button primary" data-degree-action="move-selected">Move</button><button type="button" class="button quiet" data-degree-action="remove-selected">Remove</button><button type="button" class="button quiet" data-degree-action="clear-selection">Clear</button><small>Drag any selected card to move them all · Delete removes · Esc clears</small>`;
   }
   function setSelection(ids){selected.clear();ids.forEach(id=>{if(isSelectable(id))selected.add(id)});renderSelectionBar()}
   function toggleSelected(id){if(!isSelectable(id))return;selected.has(id)?selected.delete(id):selected.add(id);renderSelectionBar()}
@@ -169,8 +170,8 @@
   }
 
   function addCourseReasons(id){
-    const S=api(),c=S.catalog[id],term=termById(courseSearchTerm),index=S.terms.indexOf(term),reasons=[];
-    if(!c||!term||term.past)return ['Choose a future semester.'];
+    const S=api(),c=S.catalog[id],term=termById(searchTerm()),index=S.terms.indexOf(term),reasons=[];
+    if(!c||S.closedReason(term))return [S.closedReason(term)||'Choose a future semester.'];
     if(liveMode()&&term.id===liveTermId())return ['Add live courses for this semester in Plan My Semester.'];
     if(S.completed.has(id))return ['Already completed'];
     const plannedTerm=S.terms.find(t=>termCourses(t.id).includes(id))||S.terms.find(t=>slotList().some(slot=>slot.term===t.id&&S.state.electives[slot.id]===id));
@@ -209,56 +210,76 @@
     }).join('');
     const courseMarkup=result.courses.map(id=>{
       const c=S.catalog[id],reasons=addCourseReasons(id),cat=categoryOf(id),where=whereIs(id);
-      return `<article class="cat-${cat}"><div><span class="dp-cat-tag">${safe(L().CATEGORIES[cat].label)}</span><strong>${safe(c.code)} · ${safe(c.name)}</strong><p>${c.credits} ${c.credits===1?'credit':'credits'} · ${safe(c.requirement)}</p><small>Prerequisites: ${c.prereqs.length?c.prereqs.map(pre=>safe(S.catalog[pre].code)).join(', '):'None in demo'}</small>${reasons.length?`<span class="degree-search-reason">${safe(reasons.join(' '))}</span>`:''}</div><div class="degree-search-result-actions"><button type="button" class="button quiet" data-degree-action="details" data-course="${id}">Details</button><button type="button" class="button quiet" data-degree-action="stage-course" data-course="${id}" ${where==='none'?'':'disabled'}>${where==='staged'?'Staged':'Stage'}</button><button type="button" class="button primary" data-degree-action="add-search-course" data-course="${id}" ${reasons.length?'disabled':''}>Add to ${safe(termById(courseSearchTerm)?.label||'semester')}</button></div></article>`;
+      return `<article class="cat-${cat}"><div><span class="dp-cat-tag">${safe(L().CATEGORIES[cat].label)}</span><strong>${safe(c.code)} · ${safe(c.name)}</strong><p>${c.credits} ${c.credits===1?'credit':'credits'} · ${safe(c.requirement)}</p><small>Prerequisites: ${c.prereqs.length?c.prereqs.map(pre=>safe(S.catalog[pre].code)).join(', '):'None in demo'}</small>${reasons.length?`<span class="degree-search-reason">${safe(reasons.join(' '))}</span>`:''}</div><div class="degree-search-result-actions"><button type="button" class="button quiet" data-degree-action="details" data-course="${id}">Details</button><button type="button" class="button quiet" data-degree-action="stage-course" data-course="${id}" ${where==='none'?'':'disabled'}>${where==='staged'?'Staged':'Stage'}</button><button type="button" class="button primary" data-degree-action="add-search-course" data-course="${id}" ${reasons.length?'disabled':''}>Add to ${safe(termById(searchTerm())?.label||'semester')}</button></div></article>`;
     }).join('');
     holder.innerHTML=`<div class="degree-search-result-heading"><span>${total} ${total===1?'result':'results'}${searchTags.size?` · filtered by ${[...searchTags].map(t=>SEARCH_TAGS.find(([id])=>id===t)[1]).join(', ')}`:''}</span><button type="button" data-degree-action="close-course-search" aria-label="Close search results">×</button></div>${programMarkup}${courseMarkup}${total?'':'<p class="degree-search-empty">No matches. Try a course code like “cse 17”, a minor, or another interest.</p>'}`;
   }
   function addSearchCourse(id){
     const S=api(),reasons=addCourseReasons(id);if(reasons.length){S.showToast('Course cannot be added',reasons.join(' '));return;}
-    const target=courseSearchTerm,c=S.catalog[id],slot=!c.required?slotList().find(slot=>!S.state.electives[slot.id]):null;
+    const target=searchTerm(),c=S.catalog[id],slot=!c.required?slotList().find(slot=>!S.state.electives[slot.id]):null;
     courseSearchOpen=false;
     S.change(`Add ${c.code} to degree plan`,state=>{
       state.bucket=state.bucket.filter(x=>x!==id);
       if(slot){state.electives[slot.id]=id;state.preferences.degreeElectiveTerms={...state.preferences.degreeElectiveTerms,[slot.id]:target};}
       else state.degree[target].push(id);
-      state.preferences.hiddenDegreeTerms=hiddenTerms().filter(term=>term!==target);
     });
     S.showToast(`${c.code} added`,`${termById(target).label}${slot?' · Elective slot filled':''}`);
   }
 
-  function renderYear(index) {
-    const terms = api().terms.slice(index*2,index*2+2);
-    const visible=terms.filter(term=>!hiddenTerms().includes(term.id));
-    if(!visible.length)return '';
-    return `<section class="degree-year"><div class="degree-year-heading"><span>Year ${index+1} classes</span><strong>${terms[0]?.year || 2024+index}–${terms[1]?.year || 2025+index}</strong></div>${visible.map(renderTerm).join('')}</section>`;
+  /** The focused view: last finished semester, then the next ones to study in, joined by one line of time. */
+  function renderFocus(){
+    const S=api(),shown=L().focusTerms(S.terms,S.statuses());
+    return `<div class="degree-semester-calendar dp-board is-focus ${enterView?'is-entering':''}">${shown.map(renderTerm).join('')}</div>`;
+  }
+  /** The whole plan: one column per academic year, fall above spring above summer. */
+  function renderFull(){
+    const S=api(),years=L().academicYears(S.terms);
+    return `<div class="degree-semester-calendar dp-board is-full ${enterView?'is-entering':''}" style="--dp-years:${years.length}">${years.map(year=>`<section class="dp-year" aria-label="Year ${year.number}, ${year.label}"><h3 class="dp-year-head">Year ${year.number} <span>${year.label}</span></h3>${year.terms.map(renderTerm).join('')}</section>`).join('')}
+      <button type="button" class="dp-extend" data-degree-action="extend-timeline"><span aria-hidden="true">＋</span>Add ${safe(L().parseTerm(L().nextRegularTerm(S.state.timeline.end)).label)}</button></div>`;
+  }
+
+  /** The frame every semester shares: where it is in time, its name and its credits. */
+  function termFrame(term,{credits,note='',body,foot='',live=false}){
+    const status=statusOf(term),locked=term.past||['leave','ended'].includes(status),heading=view==='full'?'h4':'h3';
+    return `<section class="dp-term is-${status} in-${term.season} ${locked?'is-locked':'is-future'} ${live?'api-degree-term':''}" data-degree-term="${safe(term.id)}" aria-label="${safe(term.label)}, ${safe(STATUS[status].toLowerCase())}">
+      <p class="dp-term-status"><i aria-hidden="true"></i>${safe(STATUS[status])}</p>
+      <div class="dp-term-card"><header class="dp-term-head"><${heading}>${safe(term.label)}</${heading}>${credits===null?'':`<p><strong>${credits}</strong> credits</p>`}</header>
+      ${note?`<p class="dp-term-note">${safe(note)}</p>`:''}${body?`<div class="dp-term-courses">${body}</div>`:''}${foot}</div></section>`;
   }
 
   function renderTerm(term) {
-    if(liveMode()&&term.id===liveTermId())return renderLiveTerm(term);
-    const ids = termCourses(term.id);
-    const slots = termSlots(term.id);
-    return `<section class="degree-term ${term.past?'is-completed':'is-future'} ${term.id===api().nextTerm?'is-next-semester':''}" data-degree-term="${safe(term.id)}" aria-label="${safe(term.label)}${term.past?', completed':''}"><div class="degree-term-heading"><h3>${term.past?'<span aria-hidden="true">▣ </span>':''}${safe(term.label)}</h3><span>${term.past?'Completed':`${futureCredits(term)} credits${term.id===api().nextTerm?' · Next semester':''}`}</span><button class="degree-remove-term" type="button" data-degree-action="hide-term" data-term="${safe(term.id)}" aria-label="Remove ${safe(term.label)} from view" title="Remove semester from view">×</button></div><div class="degree-term-courses">${ids.map(id=>renderDegreeCourse(id,term)).join('')}${slots.map(slot=>renderSlot(slot)).join('')}${!ids.length&&!slots.length?`<p class="degree-term-empty">${term.past?'Recorded in transcript.':'Drag a course here.'}</p>`:''}</div>${term.id===api().nextTerm?'<button class="degree-calendar-link" data-action="degree-to-calendar">Open weekly calendar →</button>':''}${term.past?'<small class="degree-history-note">Read-only transcript summary</small>':''}</section>`;
+    const S=api(),status=statusOf(term),live=liveMode()&&term.id===liveTermId();
+    if(term.leave)return termFrame(term,{credits:null,note:live&&semesterPlan.courses.length?`Plan My Semester still has ${semesterPlan.courses.length} ${semesterPlan.courses.length===1?'course':'courses'} for this semester.`:'No courses this semester.'});
+    if(live)return renderLiveTerm(term);
+    const ids=termCourses(term.id),slots=term.past?[]:termSlots(term.id);
+    const recorded=S.historicalTermCredits[term.id],listed=ids.reduce((sum,id)=>sum+S.catalog[id].credits,0);
+    const body=ids.map(id=>renderDegreeCourse(id,term)).join('')+slots.map(slot=>renderSlot(slot)).join('');
+    if(term.past)return termFrame(term,{credits:recorded??null,body,note:recorded===undefined?'Nothing on your record for this semester.':!ids.length?'Your record has no course list for this semester.':listed<recorded?`Your record lists ${listed} of these credits by course.`:''});
+    const open=!S.closedReason(term),weekly=term.id===S.nextTerm&&!liveMode();
+    return termFrame(term,{credits:futureCredits(term),body,
+      note:status==='ended'?'This semester is over, but it isn’t on your record yet.':!body?(term.season==='summer'?'No course in this catalog is offered in summer.':'No courses yet. Add one, or drag one here.'):'',
+      foot:open?`<div class="dp-term-foot"><button type="button" class="dp-link" data-degree-action="add-to-term" data-term="${safe(term.id)}" aria-label="Add a course to ${safe(term.label)}">＋ Add course</button>${weekly?'<button type="button" class="dp-link" data-action="degree-to-calendar">Open weekly calendar →</button>':''}</div>`:''});
   }
 
   function renderLiveTerm(term){
-    const courses=semesterPlan.courses,credits=courses.reduce((sum,c)=>sum+(c.credits||0),0),unknown=courses.some(c=>c.credits===null);
-    return `<section class="degree-term is-future is-next-semester api-degree-term" data-degree-term="${safe(term.id)}" aria-label="${safe(semesterPlan.name||term.label)}, next semester">
-      <div class="degree-term-heading"><h3 title="${safe(semesterPlan.name||term.label)}">${safe(term.label)}</h3><span>${credits}${unknown?'+':''} credits · Next semester</span><button class="degree-remove-term" type="button" data-degree-action="hide-term" data-term="${safe(term.id)}" aria-label="Remove ${safe(term.label)} from view" title="Remove semester from view">×</button></div>
-      <div class="degree-term-courses">${courses.map(c=>`<article class="degree-course cat-elective api-degree-course" data-api-degree-course="${safe(c.courseId)}" data-section-state="${c.crns.length?'chosen':'planned'}"><button class="degree-course-info" type="button" data-degree-action="live-details" data-course="${safe(c.courseId)}"><span>${safe(c.courseId)} <small>${c.credits===null?'Credits unavailable':`${c.credits} cr`}</small></span><strong>${safe(c.title)}</strong><b class="dp-cat-tag">${c.crns.length?'Sections chosen':'Planned'}</b></button><small class="api-degree-status">${c.crns.length?(c.hasMeetings?'In your semester calendar':'TBA / arranged · no meeting times'):'Choose sections in Plan My Semester'}</small></article>`).join('')||'<p class="degree-term-empty">Add courses in Plan My Semester. They will appear here automatically.</p>'}</div>
-      <button class="degree-calendar-link" data-action="degree-to-calendar" aria-label="Open weekly calendar">Open weekly calendar →</button></section>`;
+    const courses=semesterPlan.courses,credits=courses.reduce((sum,c)=>sum+(c.credits||0),0),unknown=courses.some(c=>c.credits===null),active=statusOf(term)==='in-progress';
+    return termFrame(term,{live:true,credits:`${credits}${unknown?'+':''}`,note:courses.length?'':'Nothing here yet. Courses you add in Plan My Semester appear here.',
+      body:courses.map(c=>`<article class="degree-course cat-elective api-degree-course" data-api-degree-course="${safe(c.courseId)}" data-section-state="${c.crns.length?'chosen':'planned'}"><button class="degree-course-info" type="button" data-degree-action="live-details" data-course="${safe(c.courseId)}"><span class="dp-code">${safe(c.courseId.replace('-',' '))}</span><strong>${safe(c.title)}</strong><span class="dp-meta"><span>${c.credits===null?'Credits unavailable':`${c.credits} cr`}</span><span class="api-degree-status">${c.crns.length?(c.hasMeetings?(active?'In progress':'On your calendar'):'TBA / arranged'):'Choose sections'}</span></span></button></article>`).join(''),
+      foot:`<div class="dp-term-foot"><button type="button" class="dp-link" data-action="degree-to-calendar">Open Plan My Semester →</button></div>`});
   }
 
   function renderDegreeCourse(id,term) {
     const c=api().catalog[id],from=term==='bucket'?'bucket':term.id,locked=term!=='bucket'&&term.past,cat=categoryOf(id),info=L().CATEGORIES[cat];
-    return `<article class="degree-course cat-${cat} ${locked?'is-completed':''} ${selected.has(id)?'is-selected':''}" draggable="${!locked}" data-degree-course="${safe(id)}" data-degree-from="${safe(from)}"><button class="degree-course-info" data-degree-action="details" data-course="${safe(id)}" type="button" title="${safe(info.name)} · ${safe(courseReason(c))}${locked?'':' · Shift+click to select'}"><span>${safe(c.code)} <small>${c.credits} cr</small></span><strong>${safe(c.name)}</strong><b class="dp-cat-tag">${safe(info.label)}<span class="syllo-sr-only">: ${safe(info.name)}</span></b><em>${safe(courseReason(c))}</em></button>${from==='bucket'?`<button type="button" class="dp-card-remove" data-degree-action="unstage" data-course="${safe(id)}" aria-label="Remove ${safe(c.code)} from the staging area" title="Remove from staging">×</button>`:''}</article>`;
+    const progress=locked?(api().completed.has(id)?'Completed':'On record'):from==='bucket'?'Staged':({'in-progress':'In progress',ended:'Not recorded yet'}[statusOf(term)]||'Planned');
+    return `<article class="degree-course cat-${cat} ${locked?'is-completed':''} ${selected.has(id)?'is-selected':''}" draggable="${!locked}" data-degree-course="${safe(id)}" data-degree-from="${safe(from)}"><button class="degree-course-info" data-degree-action="details" data-course="${safe(id)}" type="button" title="${safe(courseReason(c))}${locked?'':' · Shift+click to select'}"><span class="dp-code">${safe(c.code)}</span><strong>${safe(c.name)}</strong><span class="dp-meta"><span>${c.credits} cr</span><span>${safe(info.label)}<span class="syllo-sr-only">: ${safe(info.name)}</span></span><span>${progress}</span></span></button>${locked?'':`<button type="button" class="dp-select" data-degree-action="select-course" data-course="${safe(id)}" aria-pressed="${selected.has(id)}" aria-label="Select ${safe(c.code)} to move or remove it" title="Select to move or remove"></button>`}${from==='bucket'?`<button type="button" class="dp-card-remove" data-degree-action="unstage" data-course="${safe(id)}" aria-label="Remove ${safe(c.code)} from the staging area" title="Remove from staging">×</button>`:''}</article>`;
   }
 
   function renderSlot(slot) {
     const c=slotFilled(slot);
-    if (!c) { const room=Math.max(0,api().maxTermCredits-api().termCredits(slot.term)); return `<button type="button" class="degree-elective-slot" data-degree-action="choose-elective" data-slot="${safe(slot.id)}"><span>＋</span><strong>Choose an elective</strong><small>Any credits · up to ${room} fit</small></button>`; }
+    if (!c) { const room=Math.max(0,api().maxTermCredits-api().termCredits(slot.term)); return `<button type="button" class="degree-elective-slot" data-degree-action="choose-elective" data-slot="${safe(slot.id)}"><span aria-hidden="true">＋</span><strong>Choose an elective</strong><small>Up to ${room} cr</small></button>`; }
     const id=api().state.electives[slot.id];
     const cat=categoryOf(id);
-    return `<article class="degree-course elective-filled cat-${cat}" draggable="true" data-degree-course="${safe(id)}" data-degree-from="${safe(slot.term)}" data-degree-slot="${safe(slot.id)}"><button class="degree-course-info" type="button" data-degree-action="details" data-course="${safe(id)}"><span>${safe(c.code)} <small>${c.credits} cr</small></span><strong>${safe(c.name)}</strong><b class="dp-cat-tag">${safe(L().CATEGORIES[cat].label)}</b><em>Free elective</em></button><div class="degree-slot-actions"><button type="button" data-degree-action="choose-elective" data-slot="${safe(slot.id)}">Change</button><button type="button" data-degree-action="clear-elective" data-slot="${safe(slot.id)}" aria-label="Remove ${safe(c.code)} from elective slot">Remove</button></div></article>`;
+    return `<article class="degree-course elective-filled cat-${cat}" draggable="true" data-degree-course="${safe(id)}" data-degree-from="${safe(slot.term)}" data-degree-slot="${safe(slot.id)}"><button class="degree-course-info" type="button" data-degree-action="details" data-course="${safe(id)}"><span class="dp-code">${safe(c.code)}</span><strong>${safe(c.name)}</strong><span class="dp-meta"><span>${c.credits} cr</span><span>Free elective</span><span>Planned</span></span></button><div class="degree-slot-actions"><button type="button" data-degree-action="choose-elective" data-slot="${safe(slot.id)}">Change</button><button type="button" data-degree-action="clear-elective" data-slot="${safe(slot.id)}" aria-label="Remove ${safe(c.code)} from elective slot">Remove</button></div></article>`;
   }
 
   function renderGroup() {
@@ -271,11 +292,54 @@
     else if(activeGroup==='minor'){ids=Object.keys(S.catalog).filter(id=>/minor/i.test(courseReason(S.catalog[id])));description='These courses contribute to the Data Science minor in this demo plan.';}
     else if(activeGroup==='general'){ids=Object.keys(S.catalog).filter(id=>S.catalog[id].required&&/humanit|general/i.test(courseReason(S.catalog[id])));description='The transcript contains completed general education coursework. The remaining humanities course is shown below.';}
     else {ids=slotList().map(slot=>S.state.electives[slot.id]).filter(Boolean);description='Two free elective slots remain in the template. Choose a course of any credit amount, as long as the semester stays at 21 credits or fewer.';}
-    holder.innerHTML=`<p>${safe(description)}</p><div class="degree-requirement-list">${ids.map(id=>{const c=S.catalog[id],completed=S.completed.has(id),isPlanned=planned.has(id)||activeGroup==='electives';return `<button type="button" data-degree-action="details" data-course="${safe(id)}"><span><strong>${safe(c.code)}</strong> ${safe(c.name)}</span><em class="${completed?'done':isPlanned?'planned':'remaining'}">${completed?'Completed':isPlanned?'Planned':'Remaining'}</em></button>`;}).join('')||'<span class="degree-muted">Choose an elective in the four-year plan below.</span>'}</div>`;
+    holder.innerHTML=`<p>${safe(description)}</p><div class="degree-requirement-list">${ids.map(id=>{const c=S.catalog[id],completed=S.completed.has(id),isPlanned=planned.has(id)||activeGroup==='electives';return `<button type="button" data-degree-action="details" data-course="${safe(id)}"><span><strong>${safe(c.code)}</strong> ${safe(c.name)}</span><em class="${completed?'done':isPlanned?'planned':'remaining'}">${completed?'Completed':isPlanned?'Planned':'Remaining'}</em></button>`;}).join('')||'<span class="degree-muted">Choose an elective in the plan below.</span>'}</div>`;
   }
 
   function electiveEligibility(id,slot) {
     return api().electiveReasons(id,slot.id);
+  }
+
+  /* ---------- Timeline: start, graduation, summers and leaves ---------- */
+  function timelineDialog(){
+    let dialog=document.getElementById('dp-timeline-dialog');
+    if(!dialog){dialog=document.createElement('dialog');dialog.id='dp-timeline-dialog';dialog.className='dp-timeline';dialog.setAttribute('aria-labelledby','dp-timeline-title');document.body.append(dialog);dialog.addEventListener('close',()=>{timelineNotice='';timelinePending=null;document.getElementById('dp-edit-timeline')?.focus({preventScroll:true})});dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close()});}
+    return dialog;
+  }
+  function renderTimelineDialog(){
+    const dialog=document.getElementById('dp-timeline-dialog');if(!dialog?.open)return;
+    const S=api(),logic=L(),{start,end,summers}=S.state.timeline,focus=document.activeElement?.id,scrolled=dialog.querySelector('.dp-timeline-list')?.scrollTop||0;
+    const first=logic.parseTerm(start).order,last=logic.parseTerm(end).order,firstRecord=Math.min(...Object.keys(S.historicalTermCredits).map(id=>logic.parseTerm(id).order)),lastRecord=Math.max(...Object.keys(S.historicalTermCredits).map(id=>logic.parseTerm(id).order));
+    const range=(from,to,keep)=>Array.from({length:to-from+1},(_,i)=>logic.parseTerm(logic.termAt(from+i))).filter(keep);
+    const option=(term,chosen,text=term.label)=>`<option value="${term.id}" ${term.id===chosen?'selected':''}>${safe(text)}</option>`;
+    const starts=range(Math.min(first,firstRecord-12),firstRecord,t=>t.season!=='summer'||t.id===start),ends=range(lastRecord+1,Math.max(last,first+30),()=>true);
+    const addable=range(Math.max(first,lastRecord+1),last,t=>t.season==='summer'&&!S.terms.some(x=>x.id===t.id)),statuses=S.statuses();
+    dialog.innerHTML=`<div class="dp-timeline-head"><h2 id="dp-timeline-title">Your timeline</h2><button type="button" class="dp-icon-button" data-degree-action="close-timeline" aria-label="Close timeline">&times;</button></div>
+      <div class="dp-timeline-range"><label>First semester<select id="dp-timeline-start">${starts.map(t=>option(t,start)).join('')}</select></label><label>Expected graduation<select id="dp-timeline-end">${ends.map(t=>option(t,end,`${t.label} (${logic.graduationLabel(t.id)})`)).join('')}</select></label></div>
+      <div class="dp-timeline-alert" role="alert">${timelinePending?`<p><strong>${timelinePending.terms.map(safe).join(' and ')} ${timelinePending.terms.length===1?'has':'have'} planned courses:</strong> ${timelinePending.displaced.map(id=>safe(S.catalog[id].code)).join(', ')}. They will wait in your staging area until you place them again.</p><div><button type="button" class="button primary" id="dp-timeline-confirm" data-degree-action="confirm-timeline">Move to staging and continue</button><button type="button" class="button quiet" data-degree-action="cancel-timeline">Cancel</button></div>`:timelineNotice?`<p>${safe(timelineNotice)}</p>`:''}</div>
+      <ul class="dp-timeline-list">${S.terms.map(t=>{const status=statuses[t.id],courses=t.past?0:liveMode()&&t.id===liveTermId()?semesterPlan.courses.length:termCourses(t.id).length+termSlots(t.id).filter(slotFilled).length;return `<li class="is-${status}"><span><strong>${safe(t.label)}</strong><small>${t.recorded?'Completed · on your record':`${safe(STATUS[status])}${courses?` · ${courses} ${courses===1?'course':'courses'}`:''}`}</small></span>${t.recorded?'':`<label><input type="checkbox" id="dp-leave-${t.id}" data-timeline-leave="${t.id}" ${t.leave?'checked':''}>Leave of absence</label>`}${summers.includes(t.id)&&!t.recorded?`<button type="button" class="dp-link" data-degree-action="remove-summer" data-term="${t.id}" aria-label="Remove ${safe(t.label)}">Remove</button>`:t.id===end&&last>lastRecord+1?`<button type="button" class="dp-link" data-degree-action="remove-last" aria-label="Remove ${safe(t.label)}">Remove</button>`:''}</li>`}).join('')}</ul>
+      <div class="dp-timeline-add"><button type="button" class="button quiet" id="dp-timeline-extend" data-degree-action="extend-timeline">＋ Add ${safe(logic.parseTerm(logic.nextRegularTerm(end)).label)}</button>${addable.map(t=>`<button type="button" class="button quiet" data-degree-action="add-summer" data-term="${t.id}">＋ ${safe(t.label)}</button>`).join('')}</div>
+      <p class="dp-timeline-note">Semesters on your record can’t be removed. Undo reverses any change here.</p>`;
+    dialog.querySelector('.dp-timeline-list').scrollTop=scrolled;
+    if(timelinePending)document.getElementById('dp-timeline-confirm').focus();else if(focus)document.getElementById(focus)?.focus({preventScroll:true});
+    // The button that was used may be gone now; keep the keyboard inside the dialog.
+    if(!dialog.contains(document.activeElement))dialog.querySelector('[data-degree-action="close-timeline"]').focus({preventScroll:true});
+  }
+  function openTimeline(){const dialog=timelineDialog();if(!dialog.open)dialog.showModal();renderTimelineDialog();document.getElementById('dp-timeline-start')?.focus();
+    // Recorded semesters can't change, so the list opens on the last one of them.
+    const list=dialog.querySelector('.dp-timeline-list'),recorded=api().terms.filter(t=>t.recorded).length;if(recorded>1)list.scrollTop=list.children[recorded-1].offsetTop-list.children[0].offsetTop;}
+  /** One timeline edit. Planned courses are only ever moved after the student says so, and live courses are never touched from here. */
+  function editTimeline(patch,label,stage=false){
+    const S=api(),next={...S.state.timeline,...patch},live=termById(liveTermId()),order=live?.order;
+    timelineNotice='';timelinePending=null;
+    if(liveMode()&&live&&!live.leave&&semesterPlan.courses.length&&((next.leaves||[]).includes(live.id)||L().parseTerm(next.end).order<order))timelineNotice=`${live.label} has courses in Plan My Semester. Remove them there first.`;
+    else{
+      const result=S.changeTimeline(patch,{stage,label});
+      if(result.ok){if(result.staged.length)S.showToast(`${result.staged.length} ${result.staged.length===1?'course':'courses'} moved to staging`,'Open Requirements & staged to place them again.');}
+      else if(result.displaced)timelinePending={patch,label,...result};
+      else timelineNotice=result.reason;
+    }
+    if(!document.getElementById('dp-timeline-dialog')?.open&&(timelineNotice||timelinePending))openTimeline();
+    renderTimelineDialog();
   }
 
   function showPicker(slotId) {
@@ -312,28 +376,29 @@
       return;
     }
     const unread=S.state.review.notifications.filter(n=>!n.read).length;
-    shell.innerHTML=`<div class="degree-page-heading"><div><span class="features-kicker">ACADEMIC ADVISOR PORTAL</span><h1>David Hwang’s degree plan</h1><p>${isAdvisor?'Review the full plan and leave feedback for David.':'Your four-year plan and your advisor’s feedback, together.'}</p></div><span class="degree-demo-label">${isAdvisor?'Advisor demo':'Student demo'}</span></div>
+    shell.innerHTML=`<div class="degree-page-heading"><div><span class="features-kicker">ACADEMIC ADVISOR PORTAL</span><h1>David Hwang’s degree plan</h1><p>${isAdvisor?'Review the full plan and leave feedback for David.':'Your degree plan and your advisor’s feedback, together.'}</p></div><span class="degree-demo-label">${isAdvisor?'Advisor demo':'Student demo'}</span></div>
       <section class="advisor-plan-summary"><div><strong>${safe(reviewLabel())}</strong><p>${audit.totalCredits} / 120 credits · ${audit.valid?`Planned graduation ${safe(audit.graduation||'May 2028')}`:'Graduation requirements incomplete'}</p></div>${!isAdvisor&&unread?`<button type="button" class="button quiet" data-degree-action="mark-feedback-read">${unread} new ${unread===1?'update':'updates'} · Mark read</button>`:''}${!isAdvisor&&audit.valid&&['draft','changes-requested'].includes(S.state.review.status)?'<button type="button" class="button primary" data-degree-action="submit-review">Send updated plan</button>':''}</section>
-      <div class="advisor-connected-layout"><section class="advisor-full-plan"><div class="degree-section-heading"><h2>The complete four-year plan</h2><p>Each course shows the requirement it fulfills.</p></div><div class="advisor-term-grid">${S.terms.map(term=>advisorTerm(term)).join('')}</div></section><aside class="advisor-feedback"><h2>Advisor feedback</h2><div class="advisor-feedback-list" id="advisor-feedback-list">${renderComments()}</div>${isAdvisor?`<form id="advisor-feedback-form"><label>Comment on<select id="advisor-feedback-course"><option value="">The entire four-year plan</option>${allFutureCourses().concat(Object.values(S.state.electives).filter(Boolean)).map(id=>`<option value="${safe(id)}" ${reviewCourse===id?'selected':''}>${safe(S.catalog[id].code)} · ${safe(S.catalog[id].name)}</option>`).join('')}</select></label><label>Suggestion or comment<textarea id="advisor-feedback-input" rows="4" placeholder="Explain the change you recommend…" required>${safe(reviewDraft)}</textarea></label><button type="submit" class="button primary">Post feedback</button></form><div class="advisor-decision-actions"><button type="button" class="button quiet" data-degree-action="request-changes">Request changes</button><button type="button" class="button primary" data-degree-action="approve" ${!audit.valid||!['submitted','changes-requested'].includes(S.state.review.status)?'disabled':''}>Approve plan</button></div>${!audit.valid?'<p class="advisor-action-note">Approval becomes available once the graduation checks pass.</p>':S.state.review.status==='draft'?'<p class="advisor-action-note">The student must submit this version before approval.</p>':''}`:'<p class="advisor-action-note">Feedback and decisions appear here when your advisor reviews your plan. Use the degree planner to make changes.</p>'}</aside></div>
+      <div class="advisor-connected-layout"><section class="advisor-full-plan"><div class="degree-section-heading"><h2>The complete degree plan</h2><p>Each course shows the requirement it fulfills.</p></div><div class="advisor-term-grid">${S.terms.map(term=>advisorTerm(term)).join('')}</div></section><aside class="advisor-feedback"><h2>Advisor feedback</h2><div class="advisor-feedback-list" id="advisor-feedback-list">${renderComments()}</div>${isAdvisor?`<form id="advisor-feedback-form"><label>Comment on<select id="advisor-feedback-course"><option value="">The entire degree plan</option>${allFutureCourses().concat(Object.values(S.state.electives).filter(Boolean)).map(id=>`<option value="${safe(id)}" ${reviewCourse===id?'selected':''}>${safe(S.catalog[id].code)} · ${safe(S.catalog[id].name)}</option>`).join('')}</select></label><label>Suggestion or comment<textarea id="advisor-feedback-input" rows="4" placeholder="Explain the change you recommend…" required>${safe(reviewDraft)}</textarea></label><button type="submit" class="button primary">Post feedback</button></form><div class="advisor-decision-actions"><button type="button" class="button quiet" data-degree-action="request-changes">Request changes</button><button type="button" class="button primary" data-degree-action="approve" ${!audit.valid||!['submitted','changes-requested'].includes(S.state.review.status)?'disabled':''}>Approve plan</button></div>${!audit.valid?'<p class="advisor-action-note">Approval becomes available once the graduation checks pass.</p>':S.state.review.status==='draft'?'<p class="advisor-action-note">The student must submit this version before approval.</p>':''}`:'<p class="advisor-action-note">Feedback and decisions appear here when your advisor reviews your plan. Use the degree planner to make changes.</p>'}</aside></div>
       <p class="degree-demo-note">Demo collaboration is saved in this browser. Use the advisor demo role to try commenting and approval; no message is sent to a real advisor.</p>`;
   }
 
   function advisorTerm(term) {
     const S=api(),ids=termCourses(term.id),slots=termSlots(term.id);
+    if(term.leave)return `<article class="advisor-term"><div><h3>${safe(term.label)}</h3><span>Leave</span></div><p>Leave of absence.</p></article>`;
     return `<article class="advisor-term"><div><h3>${safe(term.label)}</h3><span>${term.past?'Completed':`${futureCredits(term)} cr`}</span></div>${ids.map(id=>`<button type="button" data-degree-action="details" data-course="${safe(id)}"><strong>${safe(S.catalog[id].code)} <small>${S.catalog[id].credits} cr</small></strong><span>${safe(S.catalog[id].name)}</span><em>${safe(courseReason(S.catalog[id]))}</em></button>`).join('')}${slots.map(slot=>{const c=slotFilled(slot);return c?`<button type="button" data-degree-action="details" data-course="${safe(S.state.electives[slot.id])}"><strong>${safe(c.code)} <small>${c.credits} cr</small></strong><span>${safe(c.name)}</span><em>Free elective</em></button>`:`<p class="advisor-empty-slot">Free elective · Unfilled</p>`;}).join('')}${!ids.length&&!slots.length?`<p>${term.past?'Recorded in the 82-credit transcript total.':'No courses planned.'}</p>`:''}</article>`;
   }
 
   function renderComments() {
     const S=api(),comments=S.state.review.comments;
     if(!comments.length)return '<p class="advisor-no-feedback">No feedback yet. Comments about the plan and individual courses will appear here.</p>';
-    return comments.map(comment=>`<article class="advisor-feedback-item ${comment.type==='decision'?'decision':''}"><div><strong>Demo advisor</strong><time datetime="${safe(comment.createdAt)}">${safe(formatDate(comment.createdAt))}</time></div>${comment.courseId?`<button type="button" data-degree-action="details" data-course="${safe(comment.courseId)}">${safe(S.catalog[comment.courseId]?.code||comment.courseId)}</button>`:'<span>Entire four-year plan</span>'}<p>${safe(comment.text)}</p></article>`).join('');
+    return comments.map(comment=>`<article class="advisor-feedback-item ${comment.type==='decision'?'decision':''}"><div><strong>Demo advisor</strong><time datetime="${safe(comment.createdAt)}">${safe(formatDate(comment.createdAt))}</time></div>${comment.courseId?`<button type="button" data-degree-action="details" data-course="${safe(comment.courseId)}">${safe(S.catalog[comment.courseId]?.code||comment.courseId)}</button>`:'<span>Entire degree plan</span>'}<p>${safe(comment.text)}</p></article>`).join('');
   }
 
   function submitReview() {
     const S=api(),audit=S.degreeAudit();
     if(!audit.valid){S.showToast('Complete your plan first',auditSummary(audit));return;}
     S.change('Submit plan for advisor review',state=>{state.review.status='submitted';state.review.submittedAt=new Date().toISOString();});
-    S.showToast('Plan sent for demo review','Switch to the advisor demo role to review this four-year plan.');
+    S.showToast('Plan sent for demo review','Switch to the advisor demo role to review this degree plan.');
     S.navigate('advisor');
   }
 
@@ -341,14 +406,14 @@
     event.preventDefault();const S=api();if(S.state.role!=='advisor')return;
     const input=document.getElementById('advisor-feedback-input'),text=input.value.trim();if(!text){input.focus();return;}
     const courseId=document.getElementById('advisor-feedback-course').value||null;
-    S.change('Advisor feedback',state=>{state.review.comments.push({id:`comment-${Date.now()}`,text,courseId,createdAt:new Date().toISOString(),type:'comment'});notify(`Your advisor commented on ${courseId?S.catalog[courseId].code:'your four-year plan'}.`);});
+    S.change('Advisor feedback',state=>{state.review.comments.push({id:`comment-${Date.now()}`,text,courseId,createdAt:new Date().toISOString(),type:'comment'});notify(`Your advisor commented on ${courseId?S.catalog[courseId].code:'your degree plan'}.`);});
     reviewDraft='';reviewCourse='';renderAdvisor();S.showToast('Feedback posted','David will see a new feedback notification in the student demo.');
   }
 
   function decide(status) {
     const S=api();if(S.state.role!=='advisor')return;
     if(status==='approved'&&(!S.degreeAudit().valid||!['submitted','changes-requested'].includes(S.state.review.status))){S.showToast('Plan cannot be approved yet','The student must submit a complete graduation plan.');return;}
-    const text=status==='approved'?'Your four-year plan is approved in this demo.':'Changes requested. Review the advisor’s comments and update your four-year plan.';
+    const text=status==='approved'?'Your degree plan is approved in this demo.':'Changes requested. Review the advisor’s comments and update your degree plan.';
     S.change('Advisor review decision',state=>{state.review.status=status;state.review.comments.push({id:`decision-${Date.now()}`,text,courseId:null,createdAt:new Date().toISOString(),type:'decision'});notify(status==='approved'?'Your advisor approved your degree plan.':'Your advisor requested changes to your degree plan.');});
     S.showToast(status==='approved'?'Demo plan approved':'Changes requested','The student demo has a new notification.');
   }
@@ -394,17 +459,20 @@
       else if(action==='clear-selection')clearSelection();
       else if(action==='add-search-course')addSearchCourse(button.dataset.course);
       else if(action==='close-course-search'){courseSearchOpen=false;renderCourseResults();}
-      else if(action==='toggle-year'){
-        const ids=S.terms.slice(Number(button.dataset.year)*2,Number(button.dataset.year)*2+2).map(term=>term.id);
-        setTermVisibility(ids,ids.every(id=>hiddenTerms().includes(id)));
-        document.querySelector(`[data-degree-action="toggle-year"][data-year="${button.dataset.year}"]`)?.focus({preventScroll:true});
-      }
-      else if(action==='hide-term')setTermVisibility([button.dataset.term],false);
-      else if(action==='restore-term'){
-        const id=document.getElementById('degree-restore-term').value;
-        if(id)setTermVisibility([id],true);else document.getElementById('degree-restore-term').focus();
-      }
-      else if(action==='show-all')setTermVisibility(S.terms.map(term=>term.id),true);
+      else if(action==='toggle-view'){view=view==='full'?'focus':'full';enterView=true;clearSelection();render();
+        // A long plan is wider than the screen: start it at the year being planned, not at the first one.
+        const scroller=document.querySelector('.degree-calendar-scroll'),year=scroller?.querySelector('.dp-year:has(.is-in-progress,.is-upcoming)');
+        if(year&&scroller.scrollWidth>scroller.clientWidth)scroller.scrollLeft=year.offsetLeft-scroller.clientWidth/3;}
+      else if(action==='select-course')toggleSelected(button.dataset.course);
+      else if(action==='add-to-term'){courseSearchTerm=button.dataset.term;render();document.getElementById('degree-course-query').focus();}
+      else if(action==='edit-timeline')openTimeline();
+      else if(action==='close-timeline')document.getElementById('dp-timeline-dialog').close();
+      else if(action==='extend-timeline'){const id=L().nextRegularTerm(S.state.timeline.end);editTimeline({end:id},`Add ${L().parseTerm(id).label}`);}
+      else if(action==='add-summer')editTimeline({summers:[...S.state.timeline.summers,button.dataset.term]},`Add ${L().parseTerm(button.dataset.term).label}`);
+      else if(action==='remove-summer')editTimeline({summers:S.state.timeline.summers.filter(id=>id!==button.dataset.term)},`Remove ${termById(button.dataset.term).label}`);
+      else if(action==='remove-last')editTimeline({end:S.terms.at(-2).id},`Remove ${S.terms.at(-1).label}`);
+      else if(action==='confirm-timeline'){const {patch,label}=timelinePending;editTimeline(patch,label,true);}
+      else if(action==='cancel-timeline'){timelinePending=null;renderTimelineDialog();}
       else if(action==='group'){activeGroup=button.dataset.group;document.querySelectorAll('.degree-group-tabs button').forEach(tab=>tab.setAttribute('aria-selected',String(tab.dataset.group===activeGroup)));renderGroup();}
       else if(action==='choose-elective')showPicker(button.dataset.slot);
       else if(action==='close-picker')closePicker();
@@ -421,6 +489,9 @@
       else if(action==='mark-feedback-read')S.change('Read advisor feedback',state=>{state.review.notifications.forEach(n=>{n.read=true;});});
     });
     document.addEventListener('change',event=>{
+      if(event.target.id==='dp-timeline-start')editTimeline({start:event.target.value},'Change first semester');
+      if(event.target.id==='dp-timeline-end')editTimeline({end:event.target.value},'Change expected graduation');
+      if(event.target.dataset.timelineLeave){const id=event.target.dataset.timelineLeave,label=termById(id).label,leaves=api().state.timeline.leaves;editTimeline({leaves:event.target.checked?[...leaves,id]:leaves.filter(x=>x!==id)},event.target.checked?`Mark ${label} as leave`:`Return from leave in ${label}`);}
       if(event.target.id==='degree-course-term'){courseSearchTerm=event.target.value;renderCourseResults();}
       if(event.target.id==='advisor-feedback-course')reviewCourse=event.target.value;
     });
@@ -466,14 +537,15 @@
       event.dataTransfer.setData('application/syllo-degree',JSON.stringify({id,from:card.dataset.degreeFrom,ids:group,slot:card.dataset.degreeSlot||null}));event.dataTransfer.effectAllowed='move';
       document.querySelectorAll('[data-degree-course]').forEach(el=>{if(group.includes(el.dataset.degreeCourse))el.classList.add('is-dragging')});
     });
-    document.addEventListener('dragend',()=>{document.body.classList.remove('degree-is-dragging');document.querySelectorAll('.degree-term.is-drop-target,.degree-course.is-dragging,[data-degree-bucket].is-drop-target').forEach(el=>el.classList.remove('is-drop-target','is-dragging'))});
-    const dropZone=target=>target.closest('.degree-term.is-future,[data-degree-bucket]');
+    document.addEventListener('dragend',()=>{document.body.classList.remove('degree-is-dragging');document.querySelectorAll('.dp-term.is-drop-target,.degree-course.is-dragging,[data-degree-bucket].is-drop-target').forEach(el=>el.classList.remove('is-drop-target','is-dragging'))});
+    const dropZone=target=>target.closest('.dp-term.is-future,[data-degree-bucket]');
     document.addEventListener('dragover',event=>{const zone=dropZone(event.target);if(!zone||!Array.from(event.dataTransfer.types).includes('application/syllo-degree'))return;event.preventDefault();event.dataTransfer.dropEffect='move';zone.classList.add('is-drop-target');});
     document.addEventListener('dragleave',event=>{const zone=dropZone(event.target);if(zone&&!zone.contains(event.relatedTarget))zone.classList.remove('is-drop-target');});
     document.addEventListener('drop',event=>{
-      const zone=event.target.closest('.degree-term,[data-degree-bucket]');if(!zone)return;const raw=event.dataTransfer.getData('application/syllo-degree');if(!raw)return;
+      const zone=event.target.closest('.dp-term,[data-degree-bucket]');if(!zone)return;const raw=event.dataTransfer.getData('application/syllo-degree');if(!raw)return;
       event.preventDefault();document.body.classList.remove('degree-is-dragging');zone.classList.remove('is-drop-target');
       if(zone.classList.contains('api-degree-term')){api().showToast('Use the live semester search','Sample degree courses cannot replace your live semester plan.');return;}
+      if(zone.matches('.is-locked:not(.is-completed)')){api().showToast('Course stays in place',api().closedReason(termById(zone.dataset.degreeTerm)));return}
       if(zone.classList.contains('is-completed')){api().showToast('Completed semester is locked','Move this course into a future semester instead.');return}
       try{
         const data=JSON.parse(raw),to=zone.matches('[data-degree-bucket]')?'bucket':zone.dataset.degreeTerm,ids=Array.isArray(data.ids)?data.ids:[data.id];

@@ -114,6 +114,42 @@ class ServingCatalogIntegrationTest {
 	}
 
 	@Test
+	void everyServedCourseHasStructuredRequirementsThatAgreeWithItsSentence() throws Exception {
+		for (CourseSummary course : courses.listCourses(TERM)) {
+			String detail = body("/api/courses/" + course.courseId() + "?term=" + TERM);
+			String status = JsonPath.read(detail, "$.requirements.prerequisiteStatus");
+			List<String> sentences = JsonPath.read(detail, "$.conditions[?(@.code=='PREREQUISITE')].message");
+			Object rule = JsonPath.read(detail, "$.requirements.prerequisiteRule");
+			assertThat(JsonPath.<String>read(detail, "$.requirements.corequisiteStatus")).as(course.courseId()).isNotNull();
+			assertThat(rule != null).as(course.courseId()).isEqualTo("RULE_DEFINED".equals(status));
+			assertThat(sentences.isEmpty()).as(course.courseId()).isEqualTo(status.endsWith("NONE_LISTED") || status.endsWith("CONFIRMED_NONE"));
+			if (rule != null) {
+				assertThat(sentences.getFirst()).as(course.courseId()).isEqualTo("Prerequisite: " + sentence(rule, true));
+			}
+		}
+	}
+
+	private static String sentence(Object node, boolean top) {
+		var rule = (java.util.Map<?, ?>) node;
+		if (rule.get("courseId") instanceof String id) {
+			return id.replace('-', ' ') + (Boolean.TRUE.equals(rule.get("concurrent")) ? " (may be taken at the same time)" : "");
+		}
+		String joined = ((List<?>) rule.get("args")).stream().map(a -> sentence(a, false))
+			.collect(java.util.stream.Collectors.joining(" " + rule.get("op").toString().toLowerCase() + " "));
+		return top ? joined : "(" + joined + ")";
+	}
+
+	@Test
+	void aCourseClosedToACollegeSaysSo() throws Exception {
+		List<String> ids = courses.listCourses(TERM).stream().map(CourseSummary::courseId).toList();
+		org.junit.jupiter.api.Assumptions.assumeTrue(ids.contains("MATH-076") && ids.contains("CSE-403"), "non-CSE Class Details are not imported");
+		assertThat((List<String>) JsonPath.read(body("/api/courses/MATH-076?term=" + TERM), "$.conditions[?(@.code=='COLLEGE')].message"))
+			.containsExactly("Not open to students in these colleges (Banner codes): BU");
+		assertThat((List<String>) JsonPath.read(body("/api/courses/CSE-403?term=" + TERM), "$.conditions[?(@.code=='COLLEGE')].message"))
+			.containsExactly("Open to students in these colleges only (Banner codes): EN");
+	}
+
+	@Test
 	void aLabCourseKeepsItsLinkedLabsAndMeetings() throws Exception {
 		String detail = body("/api/courses/CSE-017?term=" + TERM);
 		List<String> lectureLinks = JsonPath.read(detail, "$.sections[?(@.componentType=='LAB')].lectureLink");
@@ -161,6 +197,21 @@ class ServingCatalogIntegrationTest {
 			perSchedule.add(JsonPath.read(result, "$.schedules[" + i + "].sections[*].courseId"));
 		}
 		assertThat(perSchedule).allSatisfy(ids -> assertThat(ids).contains("CSE-017", "CSE-252"));
+	}
+
+	/** ECO-325 and MKT-325 are one class under two codes, and their sections meet at different times, so only the credit rule keeps them apart. */
+	@Test
+	void oneClassUnderTwoCodesNeverLandsTwiceInOneSchedule() throws Exception {
+		List<String> ids = courses.listCourses(TERM).stream().map(CourseSummary::courseId).toList();
+		org.junit.jupiter.api.Assumptions.assumeTrue(ids.contains("ECO-325") && ids.contains("MKT-325"), "ECO-325 / MKT-325 are not served");
+		String result = mvc.perform(post("/api/schedules/generate").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"term\":\"" + TERM + "\",\"maxResults\":10,\"preferences\":{\"hardConstraints\":{\"requiredCourseIds\":[\"CSE-017\"],"
+						+ "\"minCredits\":1,\"maxCredits\":18},\"softPreferences\":{\"optionalCourseIds\":{\"value\":[\"ECO-325\",\"MKT-325\"],\"weight\":3}}}}"))
+			.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		List<List<String>> schedules = JsonPath.<List<List<java.util.Map<String, Object>>>>read(result, "$.schedules[*].sections").stream()
+			.map(s -> s.stream().map(x -> (String) x.get("courseId")).toList()).toList();
+		assertThat(schedules).isNotEmpty().noneMatch(s -> s.contains("ECO-325") && s.contains("MKT-325"));
+		assertThat(schedules).anyMatch(s -> s.contains("ECO-325")).anyMatch(s -> s.contains("MKT-325"));
 	}
 
 }

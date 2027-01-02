@@ -20,4 +20,9 @@ public interface RatingCatalog {
 		return Map.of();
 	}
 
+	/** Each named instructor's Rate My Professors profile, only for names matched to one. Empty when unavailable. */
+	default Map<String, ObservedRating> observedRatings(List<String> instructorNames) {
+		return Map.of();
+	}
+
 }

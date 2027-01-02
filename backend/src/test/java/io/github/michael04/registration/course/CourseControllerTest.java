@@ -52,6 +52,23 @@ class CourseControllerTest {
 	}
 
 	@Test
+	void suggestionsPutCodeMatchesFirstAndReturnOnlyWhatTheListShows() throws Exception {
+		// "ma" starts MATH and is inside no other code; titles come after codes.
+		get200("/api/courses/suggest?term=2027-SPRING&q=ma").andExpect(jsonPath("$.items[*].courseId", contains("MATH-021", "MATH-022")));
+		get200("/api/courses/suggest?term=2027-SPRING&q=cse10").andExpect(jsonPath("$.items[*].courseId", contains("CSE-109")))
+			.andExpect(content().json("{\"items\":[{\"courseId\":\"CSE-109\",\"title\":\"Systems Software\",\"credits\":3}]}", org.springframework.test.json.JsonCompareMode.STRICT));
+		get200("/api/courses/suggest?term=2027-SPRING&q=CSE&limit=2").andExpect(jsonPath("$.items[*].courseId", contains("CSE-017", "CSE-109")));
+		get200("/api/courses/suggest?term=2027-SPRING&q=intro&subject=phy").andExpect(jsonPath("$.items[*].courseId", contains("PHY-011")));
+		get200("/api/courses/suggest?term=2027-SPRING&q=intro&subject=CSE").andExpect(jsonPath("$.items").isEmpty());
+	}
+
+	@Test
+	void searchingAnUnfinishedCodeListsTheSuggestedCourses() throws Exception {
+		mvc.perform(get("/api/courses").param("term", "2027-SPRING").param("q", "CSE 10")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.items[*].courseId", contains("CSE-109")));
+	}
+
+	@Test
 	void searchPagesThroughAllCourses() throws Exception {
 		get200("/api/courses?term=2027-SPRING&size=3&page=2")
 			.andExpect(jsonPath("$.items[*].courseId", contains("MATH-022", "PHY-011")))
@@ -64,6 +81,8 @@ class CourseControllerTest {
 	@ParameterizedTest
 	@ValueSource(strings = {"/api/courses", "/api/courses?term=", "/api/courses?term=2027-SPRING&size=101",
 			"/api/courses?term=2027-SPRING&size=0", "/api/courses?term=2027-SPRING&page=-1",
+			"/api/courses/suggest?term=2027-SPRING", "/api/courses/suggest?term=2027-SPRING&q=c", "/api/courses/suggest?q=cse",
+			"/api/courses/suggest?term=2027-SPRING&q=cse&limit=21", "/api/courses/suggest?term=2027-SPRING&q=cse&subject=1",
 			"/api/courses/CSE-017", "/api/courses/CSE-017?term=", "/api/courses/CSE-398-?term=2027-SPRING",
 			"/api/courses/CSE-398-042-001?term=2027-SPRING", "/api/courses/cse-398-042?term=2027-SPRING"})
 	void invalidRequestsReturn400(String url) throws Exception {
@@ -72,7 +91,7 @@ class CourseControllerTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"/api/courses?term=2030-FALL", "/api/courses/CSE-017?term=2030-FALL",
+	@ValueSource(strings = {"/api/courses?term=2030-FALL", "/api/courses/suggest?term=2030-FALL&q=cse", "/api/courses/CSE-017?term=2030-FALL",
 			"/api/courses/NOPE-999?term=2027-SPRING", "/api/courses/CSE-398-042?term=2027-SPRING"})
 	void unknownTermOrCourseReturns404(String url) throws Exception {
 		mvc.perform(get(url)).andExpect(status().isNotFound());

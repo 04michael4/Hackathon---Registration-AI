@@ -73,7 +73,16 @@ public final class ElectiveAdvisor {
 			ScoredSchedule alternative = focused.schedules().getFirst();
 			List<String> swaps = swaps(schedules.getFirst(), alternative, problem);
 			List<String> fixes = new ArrayList<>(swaps);
-			if (swaps.isEmpty()) {
+			List<String> instead = problem.courses().stream()
+				.filter(c -> c.excludes(elective) && containsCourse(schedules.getFirst(), c.courseId()))
+				.map(CourseOption::courseId)
+				.sorted()
+				.toList();
+			if (!instead.isEmpty()) {
+				fixes.add("There is no credit for both " + id + " and " + String.join(" or ", instead)
+						+ ". To take " + id + ", remove " + String.join(" and ", instead) + ".");
+			}
+			else if (swaps.isEmpty()) {
 				fixes.add("Your required courses can stay as they are. " + id
 						+ " was left out for a better score or to make room for other electives; add it in manual mode.");
 			}
@@ -113,7 +122,9 @@ public final class ElectiveAdvisor {
 			.sorted(Comparator.comparing(CourseOption::courseId))
 			.forEach(required -> {
 				if (fits(focus(problem, elective, constraints, required.courseId()))) {
-					fixes.add("Take " + required.courseId() + " in another semester; it blocks " + elective.courseId() + ".");
+					fixes.add(required.excludes(elective)
+							? "Take " + elective.courseId() + " instead of " + required.courseId() + "; there is no credit for both."
+							: "Take " + required.courseId() + " in another semester; it blocks " + elective.courseId() + ".");
 				}
 			});
 		return fixes;
@@ -133,11 +144,11 @@ public final class ElectiveAdvisor {
 		List<CourseOption> courses = new ArrayList<>();
 		for (CourseOption course : problem.courses()) {
 			if (course == elective) {
-				courses.add(new CourseOption(course.courseId(), true, course.sections()));
+				courses.add(course.withRequired(true));
 			}
 			else if (course.required()) {
 				boolean keep = !course.courseId().equals(dropped);
-				courses.add(keep ? course : new CourseOption(course.courseId(), false, course.sections()));
+				courses.add(keep ? course : course.withRequired(false));
 			}
 		}
 		// The minimum is ignored: without the other electives it may be unreachable, which says nothing
@@ -167,7 +178,7 @@ public final class ElectiveAdvisor {
 
 	/**
 	 * Candidate courses that can be added to the schedule {@code scheduleCrns} without any conflict, blocked
-	 * time or going over the maximum credits. Each comes with its best-fitting sections. Ordered by the
+	 * time, excluded course or going over the maximum credits. Each comes with its best-fitting sections. Ordered by the
 	 * resulting time-preference score (best first), then course ID; at most {@code limit} entries.
 	 * Candidates whose course is already in {@code problem} are skipped.
 	 */
@@ -189,6 +200,8 @@ public final class ElectiveAdvisor {
 			}
 			base.add(section);
 		}
+		List<String> baseCourses = base.stream().map(SectionOption::courseId).distinct().toList();
+		List<CourseOption> placedCourses = problem.courses().stream().filter(c -> baseCourses.contains(c.courseId())).toList();
 		List<Meeting> baseMeetings = base.stream().flatMap(s -> s.meetings().stream()).toList();
 		int baseCredits = base.stream().mapToInt(SectionOption::credits).sum();
 		Constraints constraints = problem.constraints();
@@ -200,6 +213,7 @@ public final class ElectiveAdvisor {
 		List<Ranked> ranked = new ArrayList<>();
 		candidates.stream()
 			.filter(c -> !problemCourses.contains(c.courseId()))
+			.filter(c -> placedCourses.stream().noneMatch(c::excludes))
 			.sorted(Comparator.comparing(CourseOption::courseId))
 			.forEach(candidate -> {
 				Ranked best = null;

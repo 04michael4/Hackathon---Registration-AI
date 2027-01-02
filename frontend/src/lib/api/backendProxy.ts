@@ -7,7 +7,7 @@ function problem(request: Request, status: number, detail: string) {
 /** Fixed route allowlist; this is never an arbitrary URL proxy. No cookies, credentials or secrets forwarded. */
 export async function proxyBackend(request: Request, segments: string[], backendUrl: string | undefined): Promise<Response> {
   const route = segments.join("/");
-  const get = request.method === "GET" && (route === "terms" || route === "courses" || /^courses\/[A-Z]+-\d+(?:-\d+)?$/.test(route));
+  const get = request.method === "GET" && (route === "terms" || route === "courses" || route === "courses/suggest" || /^courses\/[A-Z]+-\d+(?:-\d+)?$/.test(route));
   const post = request.method === "POST" && ["schedules/generate", "schedules/check", "schedules/suggest-electives", "schedules/explain", "preferences/extract", "chat"].includes(route);
   if (!get && !post) return problem(request, 404, "Not found");
   if (!backendUrl) return problem(request, 503, "Backend is not configured. Set BACKEND_URL and restart the frontend.");

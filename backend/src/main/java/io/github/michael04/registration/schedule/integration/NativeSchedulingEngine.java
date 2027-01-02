@@ -131,7 +131,7 @@ public class NativeSchedulingEngine implements SchedulingEngine {
 
 	private static CourseOption toNative(Course course) {
 		return new CourseOption(course.courseId(), course.required(),
-				course.sections().stream().map(NativeSchedulingEngine::toNative).toList());
+				course.sections().stream().map(NativeSchedulingEngine::toNative).toList(), course.excludedCourseIds());
 	}
 
 	private static SectionOption toNative(Section section) {

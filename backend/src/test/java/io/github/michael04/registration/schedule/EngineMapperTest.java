@@ -219,4 +219,22 @@ class EngineMapperTest {
 		return new CatalogSection("2027-SPRING", "CSE-017", crn, "010",
 			component.equals("LAB") ? 0 : 3, component, link, status, meetings);
 	}
+
+	@Test
+	void creditExclusionsComeFromTheCoursesConditionsInTheRequestedTerm() {
+		var beans = new org.springframework.beans.factory.support.DefaultListableBeanFactory();
+		beans.registerSingleton("conditions", (io.github.michael04.registration.course.ConditionCatalog) (term, courseId) ->
+			request(false).term().equals(term) && "CSE-017".equals(courseId)
+				? List.of(new io.github.michael04.registration.course.CourseCondition("CREDIT_EXCLUSION",
+					"No credit for both this course and CSE 018.", "CATALOG", "UNVERIFIED"))
+				: List.of());
+		var withConditions = new EngineMapper(beans.getBeanProvider(io.github.michael04.registration.course.ConditionCatalog.class));
+
+		var course = withConditions.prepare(request(false), Set.of("CSE-017"), courses, List.of()).problem().courses().getFirst();
+
+		assertThat(course.excludedCourseIds()).containsExactly("CSE-018");
+		assertThat(mapper.prepare(request(false), Set.of("CSE-017"), courses, List.of()).problem().courses().getFirst()
+			.excludedCourseIds()).isEmpty();
+	}
+
 }
