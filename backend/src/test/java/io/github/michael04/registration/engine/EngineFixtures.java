@@ -95,6 +95,7 @@ final class EngineFixtures {
 			assertTrue(credits >= problem.constraints().minCredits() && credits <= problem.constraints().maxCredits(),
 					label + ": credits " + credits + " out of range");
 
+			assertFalse(hasExcludedPair(problem, schedule.sections()), label + ": courses that exclude each other");
 			for (CourseOption course : problem.courses()) {
 				List<SectionOption> chosen = schedule.sections().stream()
 					.filter(s -> s.courseId().equals(course.courseId()))
@@ -179,7 +180,16 @@ final class EngineFixtures {
 		}
 	}
 
+	private static boolean hasExcludedPair(ScheduleProblem problem, List<SectionOption> sections) {
+		Set<String> chosen = sections.stream().map(SectionOption::courseId).collect(Collectors.toSet());
+		return problem.courses().stream()
+			.anyMatch(c -> chosen.contains(c.courseId()) && c.excludedCourseIds().stream().anyMatch(chosen::contains));
+	}
+
 	private static boolean isValid(ScheduleProblem problem, List<SectionOption> sections) {
+		if (hasExcludedPair(problem, sections)) {
+			return false;
+		}
 		List<Meeting> meetings = sections.stream().flatMap(s -> s.meetings().stream()).toList();
 		for (int a = 0; a < meetings.size(); a++) {
 			for (int b = a + 1; b < meetings.size(); b++) {

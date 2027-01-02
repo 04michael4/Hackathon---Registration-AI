@@ -10,7 +10,58 @@ public final class CourseQuery {
 	/** A course code as a student might type it: "CSE 17", "cse017", "CSE-017". */
 	private static final Pattern CODE = Pattern.compile("^([A-Za-z]{2,5})\\s*-?\\s*(\\d{1,4})$");
 
+	/** {@link #rank}: the course doesn't match. */
+	public static final int NO_MATCH = -1;
+
 	private CourseQuery() {
+	}
+
+	/**
+	 * How well a course matches text the student is still typing; lower is better. Spaces, hyphens, case and a number's leading zeros don't
+	 * matter in a code.
+	 * <ol start="0">
+	 * <li>the whole code or title ("cse17", "calculus i"), or the course number alone ("109")</li>
+	 * <li>the start of the code ("CS", "CSE 1")</li>
+	 * <li>the start of the title, or of the course number alone ("10")</li>
+	 * <li>every word starts a word of the code or title ("data str")</li>
+	 * <li>every word appears somewhere in the code or title</li>
+	 * </ol>
+	 */
+	public static int rank(CourseSummary course, String q) {
+		String query = q == null ? "" : q.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+		String typed = query.replaceAll("[\\s-]", "");
+		if (typed.isEmpty()) {
+			return NO_MATCH;
+		}
+		String title = course.title().toLowerCase(Locale.ROOT);
+		String code = course.courseId().toLowerCase(Locale.ROOT).replace("-", "");
+		String digits = course.courseId().substring(subject(course.courseId()).length()).replace("-", "");
+		String shortDigits = digits.replaceFirst("^0+(?=.)", "");
+		String shortCode = subject(course.courseId()).toLowerCase(Locale.ROOT) + shortDigits;
+		if (typed.equals(code) || typed.equals(shortCode) || query.equals(title) || typed.equals(digits) || typed.equals(shortDigits)) {
+			return 0;
+		}
+		if (code.startsWith(typed) || shortCode.startsWith(typed)) {
+			return 1;
+		}
+		if (title.startsWith(query) || digits.startsWith(typed) || shortDigits.startsWith(typed)) {
+			return 2;
+		}
+		Matcher unfinished = CODE.matcher(query);
+		if (unfinished.matches() && subject(course.courseId()).equalsIgnoreCase(unfinished.group(1))) {
+			// "CSE 1" means numbers that start with 1, not every CSE number with a 1 in it.
+			return NO_MATCH;
+		}
+		String text = course.courseId().toLowerCase(Locale.ROOT).replace('-', ' ') + " " + code + " " + shortCode + " " + title;
+		String wordStarts = " " + text.replaceAll("[^\\p{L}\\p{N}]+", " ");
+		boolean startsWords = true;
+		for (String word : query.split(" ")) {
+			if (!text.contains(word)) {
+				return NO_MATCH;
+			}
+			startsWords &= wordStarts.contains(" " + word);
+		}
+		return startsWords ? 3 : 4;
 	}
 
 	/**

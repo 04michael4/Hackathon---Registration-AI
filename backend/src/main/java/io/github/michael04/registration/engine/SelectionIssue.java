@@ -23,6 +23,8 @@ public record SelectionIssue(Type type, List<String> crns, String message) {
 		DUPLICATE_COURSE(Severity.CONFLICT),
 		/** A lecture has two placed linked sections of the same component, e.g. two labs. */
 		DUPLICATE_COMPONENT(Severity.CONFLICT),
+		/** Two placed courses can't be taken together, e.g. one class listed under two codes. */
+		CREDIT_EXCLUSION(Severity.CONFLICT),
 		/** Placed credits are above {@code maxCredits}. */
 		OVER_MAX_CREDITS(Severity.CONFLICT),
 		/** A lab or recitation is placed without its lecture. */

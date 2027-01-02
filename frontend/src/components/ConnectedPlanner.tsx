@@ -6,7 +6,9 @@ import { ApiError } from "@/lib/api/httpClient";
 import { SylloChat } from "./SylloChat";
 import { buildGenerateRequest, checkSchedule, defaultForm, explainInfeasible, explainSchedule, extractPreferences, formFromPreferences, generateSchedules, loadTerms, suggestElectives, type PreferenceForm } from "@/lib/api/scheduleClient";
 import type { CheckResponse, CourseDetail, CourseSearchResponse, CourseSummary, ExplainResponse, GenerateRequest, GenerateResponse, Schedule, ScheduleSection, SuggestResponse, TermsResponse } from "@/lib/api/types";
-import { CatalogCourseDetails, Prediction } from "./CatalogCourseDetails";
+import { Prediction } from "./CatalogCourseDetails";
+import { CourseDetailsModal, type PlaceResult } from "./CourseDetailsModal";
+import { refusalReasons } from "@/lib/courseFacts";
 import { ApiPreferences } from "./ApiPreferences";
 import { ApiWeekCalendar, COURSE_DRAG_TYPE, ScheduleAlternatives, ScheduleFacts, type CalendarGhost } from "./ApiScheduleResults";
 import { buildSemesterPlan } from "@/lib/semesterPlan";
@@ -14,7 +16,8 @@ import { firstFittingPackage, meetingsOverlap, replaceCourse, sectionMoves, sect
 import { sectionDifficulty } from "@/lib/difficulty";
 import { SectionMenu } from "./SectionMenu";
 import { applyChatRules, chatRules, findOptions, type PlanOption, type PlanReply } from "@/lib/planChat";
-import { withoutRules } from "@/lib/scheduleRules";
+import { CourseSearchBox } from "./CourseSearchBox";
+import { ruleFields, withoutRules } from "@/lib/scheduleRules";
 import { courseLabel, emptyResultReason, extractionIsEmpty, freshSession, planName, readSavedPlans, savePlan, summarizeExtraction, writeSavedPlans, type SavedPlan, type Selection } from "@/lib/planSession";
 
 export function ErrorNotice({ error, retry }: Readonly<{ error: Error | null; retry?: () => void }>) {
@@ -22,6 +25,9 @@ export function ErrorNotice({ error, retry }: Readonly<{ error: Error | null; re
   return <div className="api-error" role="alert"><strong>{error.message}</strong>{error instanceof ApiError && <>{error.errors.length > 0 && <ul>{error.errors.map((e, i) => <li key={i}><strong>{e.field}:</strong> {e.message}</li>)}</ul>}{error.requestId && <small>Request reference: {error.requestId}</small>}</>}{retry && <button type="button" className="button" onClick={retry}>Retry</button>}</div>;
 }
 const asError = (value: unknown) => value instanceof Error ? value : new Error("The request failed. Please retry.");
+
+/** One Undo/Redo step: the sections to go back to, and the rules to restore when that change had given some up. */
+interface Step { crns: string[]; rules?: ReturnType<typeof ruleFields> }
 
 export function ConnectedPlanner({ host, savedHost }: Readonly<{ host: Element; savedHost: Element | null }>) {
   const [terms, setTerms] = useState<TermsResponse["items"]>([]), [term, setTerm] = useState("");
@@ -36,10 +42,10 @@ export function ConnectedPlanner({ host, savedHost }: Readonly<{ host: Element; 
   const [emptyWhy, setEmptyWhy] = useState<{ text: string; lowerMinimumTo: number | null } | null>(null), [explaining, setExplaining] = useState(false), [confirmClear, setConfirmClear] = useState(false), [savedNote, setSavedNote] = useState(""), [explanation, setExplanation] = useState<ExplainResponse | null>(null), [suggestions, setSuggestions] = useState<SuggestResponse | null>(null);
   const [saved, setSaved] = useState<SavedPlan[]>(readSavedPlans);
   const active: Schedule | undefined = manual ? { ...manual, rank: 0 } : result?.schedules[alternative];
-  const [assistantOpen, setAssistantOpen] = useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 1201px)").matches), [searchOpen, setSearchOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 1201px)").matches), [searchOpen, setSearchOpen] = useState(false), [suggestOpen, setSuggestOpen] = useState(false);
   const [knownCourses, setKnownCourses] = useState<Record<string, CourseSummary>>({});
   const [termHost] = useState(() => document.getElementById("api-term-header"));
-  const [history, setHistory] = useState<{ past: string[][]; future: string[][] }>({ past: [], future: [] });
+  const [history, setHistory] = useState<{ past: Step[]; future: Step[] }>({ past: [], future: [] });
   const [details, setDetails] = useState<Record<string, CourseDetail>>({}), [moving, setMoving] = useState<ScheduleSection | null>(null);
   const [menu, setMenu] = useState<{ section: ScheduleSection; x: number; y: number } | null>(null);
   // What the dashed preview boxes follow: a hovered placed class, a hovered course card, a dragged course card, a hovered swap option, and the drop box under the pointer.
@@ -56,7 +62,7 @@ export function ConnectedPlanner({ host, savedHost }: Readonly<{ host: Element; 
   useEffect(() => {
     const button = document.getElementById("syllo-ai-toggle");
     const toggle = () => { openedByStudent.current = true; setAssistantOpen(open => !open); };
-    const dismiss = (event: PointerEvent) => { if (event.target instanceof Element && !event.target.closest(".api-catalog-panel")) setSearchOpen(false); };
+    const dismiss = (event: PointerEvent) => { if (event.target instanceof Element && !event.target.closest(".api-catalog-panel")) setSearchOpen(false); if (event.target instanceof Element && !event.target.closest(".api-search")) setSuggestOpen(false); };
     const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { setSearchOpen(false); if (event.target instanceof Element && event.target.closest("#api-planning-panel")) setAssistantOpen(false); } };
     button?.addEventListener("click", toggle); document.addEventListener("pointerdown", dismiss); document.addEventListener("keydown", escape);
     return () => { button?.removeEventListener("click", toggle); document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", escape); };
@@ -167,7 +173,7 @@ export function ConnectedPlanner({ host, savedHost }: Readonly<{ host: Element; 
     void run("Adding to your planner", async signal => {
       const checked = await applyCheck(signal, [...kept, ...option.sections.map(s => s.crn)], ids, undefined, next, undefined, undefined, rules);
       if (broken.length) setForm(rules);
-      const conflicts = checked.issues.filter(i => i.severity === "CONFLICT" && i.crns.some(crn => option.sections.some(s => s.crn === crn))).length;
+      const conflicts = (checked?.issues ?? []).filter(i => i.severity === "CONFLICT" && i.crns.some(crn => option.sections.some(s => s.crn === crn))).length;
       setNotice(`${ids.map(courseLabel).join(", ")} added to your planner.${broken.length ? ` Your preferences now allow ${broken.map(r => r.label).join(" and ")}.` : ""}${conflicts ? " There is a conflict; see “Review your section selection”." : ""} Undo takes it back; Save schedule keeps it.`);
     });
   }
@@ -202,18 +208,26 @@ export function ConnectedPlanner({ host, savedHost }: Readonly<{ host: Element; 
     return () => document.removeEventListener("syllo:open-semester-course", open);
   }, [openDetail]);
   /** Ask the backend to check a set of CRNs. `nextSelected` applies a selection change in the same request (placing a section requires its course). */
-  async function applyCheck(signal: AbortSignal, crns: string[], extraCourse?: string | string[], direction?: "undo" | "redo", nextSelected?: Record<string, "required" | "optional">, done?: string, drop?: string, rules: PreferenceForm = form) {
-    const previous = active?.sections.map(s => s.crn) ?? [];
+  async function applyCheck(signal: AbortSignal, crns: string[], extraCourse?: string | string[], direction?: "undo" | "redo", nextSelected?: Record<string, "required" | "optional">, done?: string, drop?: string, rules: PreferenceForm = form, refuse?: (data: CheckResponse) => boolean) {
+    const previous: Step = { crns: active?.sections.map(s => s.crn) ?? [], ...(rules !== form ? { rules: ruleFields(form) } : {}) };
+    const record = () => setHistory(current => direction === "undo" ? { past: current.past.slice(0, -1), future: [...current.future, previous] } : direction === "redo" ? { past: [...current.past, previous], future: current.future.slice(0, -1) } : { past: [...current.past, previous].slice(-30), future: [] });
+    if (direction && !crns.length) {
+      // Back to an empty calendar: there is nothing to check, and the backend refuses a request without a required course.
+      setSelected(selectionFor([])); boardCourses.current = []; record();
+      setResult(null); setManual(null); setRequest(null); setEmptyWhy(null); clearExplanation(); setSuggestions(null);
+      return null;
+    }
     // Undo and redo also take courses off the plan, or put them back.
     const sel = nextSelected ?? (direction ? selectionFor(crns) : selected);
     const body = buildGenerateRequest(term, Object.keys(sel).filter(id => sel[id] === "required"), Object.keys(sel).filter(id => sel[id] === "optional"), rules);
     const courseIds = [...new Set([...boardCourses.current, ...(active?.sections.map(s => s.courseId) ?? []), ...[extraCourse ?? []].flat()])].filter(id => id !== drop && (!direction || sel[id]));
     if (courseIds.length > 30 || crns.length > 60) throw new Error("Manual plans support at most 30 additional courses and 60 sections.");
     const data = await checkSchedule({ term, preferences: body.preferences, courseIds, crns: [...new Set(crns)], includeClosedSections: body.includeClosedSections }, signal);
+    if (refuse?.(data)) return data;
     boardCourses.current = courseIds;
     if (nextSelected) setSelected(nextSelected);
     if (direction) setSelected(sel);
-    setHistory(current => direction === "undo" ? { past: current.past.slice(0, -1), future: [...current.future, previous] } : direction === "redo" ? { past: [...current.past, previous], future: current.future.slice(0, -1) } : { past: [...current.past, previous].slice(-30), future: [] });
+    record();
     setRequest(body); setManual(data); clearExplanation(); setSuggestions(null);
     if (done) setNotice(done);
     return data;
@@ -225,8 +239,14 @@ export function ConnectedPlanner({ host, savedHost }: Readonly<{ host: Element; 
     for (const id of after) if (id) next[id] ??= "required";
     return next;
   }
-  function manualCheck(crns: string[], extraCourse?: string, direction?: "undo" | "redo") {
-    void run("Checking sections", async signal => { await applyCheck(signal, crns, extraCourse, direction); });
+  function manualCheck(crns: string[], extraCourse?: string) {
+    void run("Checking sections", async signal => { await applyCheck(signal, crns, extraCourse); });
+  }
+  function stepBack(direction: "undo" | "redo") {
+    const step = (direction === "undo" ? history.past : history.future).at(-1);
+    if (!step) return;
+    const rules = step.rules ? { ...form, ...step.rules } : form;
+    void run("Checking sections", async signal => { await applyCheck(signal, step.crns, undefined, direction, undefined, undefined, undefined, rules); if (step.rules) setForm(rules); });
   }
   const requireCourse = (courseId: string) => ({ ...selected, [courseId]: "required" as const });
   function addCrn(crn: string, courseId?: string) {
@@ -236,6 +256,20 @@ export function ConnectedPlanner({ host, savedHost }: Readonly<{ host: Element; 
   function placePackage(courseId: string, crns: string[], label: string) {
     setMoving(null); setMenu(null);
     void run("Placing sections", async signal => { await applyCheck(signal, replaceCourse(active?.sections ?? [], courseId, crns), courseId, undefined, requireCourse(courseId), `${courseId}: ${label} placed. The backend checked links, conflicts and credits.`); });
+  }
+  /** Add an option from the course details. Unlike a drop, it is only placed when the backend finds nothing wrong with these sections. */
+  async function placeFromDetails(courseId: string, crns: string[], label: string): Promise<PlaceResult> {
+    let result: PlaceResult = { ok: false, messages: ["Something else changed the calendar first. Please try again."] };
+    setMoving(null); setMenu(null);
+    await run("Placing sections", async signal => {
+      let reasons: string[] = [];
+      const already = board.some(s => s.courseId === courseId);
+      try {
+        await applyCheck(signal, replaceCourse(board, courseId, crns), courseId, undefined, requireCourse(courseId), `${courseLabel(courseId)}: ${label} placed.`, undefined, undefined, data => (reasons = refusalReasons(data.issues, crns, already)).length > 0);
+        result = { ok: !reasons.length, messages: reasons };
+      } catch (e) { if (!signal.aborted) result = { ok: false, messages: [asError(e).message] }; }
+    });
+    return result;
   }
   /** A course card dropped on the calendar, or Add to plan / Add to next semester: place the first package that is open and fits the other courses; drag its sections to change it. */
   function dropCourse(courseId: string) {
@@ -340,7 +374,7 @@ export function ConnectedPlanner({ host, savedHost }: Readonly<{ host: Element; 
     void run("Refreshing saved plan", async signal => { const data = await checkSchedule({ term: plan.request.term, preferences: plan.request.preferences, courseIds: plan.courseIds ?? [], crns: plan.crns, includeClosedSections: plan.request.includeClosedSections }, signal); setManual(data); setRequest(plan.request); });
   }
   const errors = error instanceof ApiError ? error.errors : [];
-  const changeTerm = (value: string) => { invalidate(); lastChatRules.current = null; setTerm(value); setSelected({}); setKnownCourses({}); setDetails({}); setMoving(null); setQ(""); setSubject(""); setSearchOpen(false); setSearch({ q: "", subject: "", page: 0 }); setDetail(null); dialog.current?.close(); };
+  const changeTerm = (value: string) => { invalidate(); lastChatRules.current = null; setTerm(value); setSelected({}); setKnownCourses({}); setDetails({}); setMoving(null); setQ(""); setSubject(""); setSearchOpen(false); setSuggestOpen(false); setSearch({ q: "", subject: "", page: 0 }); setDetail(null); dialog.current?.close(); };
   /** Added but without a time on the calendar (no sections to place, or not placed yet): shown under the calendar so they can be removed. */
   const unplaced = Object.keys(selected).filter(id => !board.some(section => section.courseId === id));
   const courseDetails = (id: string) => { setSearchOpen(false); void openDetail(id); };
@@ -348,8 +382,8 @@ export function ConnectedPlanner({ host, savedHost }: Readonly<{ host: Element; 
     <div className={`api-planner-columns${assistantOpen ? " is-assistant-open" : ""}`}>
       <div className="api-semester-main manual-planner">
         <div className="api-catalog-panel course-search-area">
-          <form className="api-search" onSubmit={e => { e.preventDefault(); setSearchOpen(true); setSearch({ q: q.trim(), subject: subject.trim(), page: 0 }); }}>
-            <label className="api-search-label">Search courses &amp; interests<div className="api-search-control"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg><input aria-label="Search courses and interests" maxLength={100} value={q} onFocus={() => setSearchOpen(true)} onChange={e => setQ(e.target.value)} placeholder="Course code, title, or interest (e.g. finance)" aria-controls="api-search-results"/><button className="button primary" disabled={!term} aria-expanded={searchOpen} aria-controls="api-search-results">Search</button></div></label>
+          <form className="api-search" onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setSuggestOpen(false); }} onSubmit={e => { e.preventDefault(); setSuggestOpen(false); setSearchOpen(true); setSearch({ q: q.trim(), subject: subject.trim(), page: 0 }); }}>
+            <CourseSearchBox term={term} subject={subject} q={q} onQ={setQ} open={suggestOpen} onOpen={open => { setSuggestOpen(open); if (open) setSearchOpen(false); }} browsing={searchOpen} onBrowse={() => setSearchOpen(true)} onPick={courseDetails} />
             <label className="api-subject-label">Subject<input aria-label="Subject filter" maxLength={10} pattern="[A-Za-z]*" value={subject} onChange={e => setSubject(e.target.value.toUpperCase())} placeholder="All subjects" /></label>
           </form>
           {termsLoading && <p role="status">Loading catalog terms…</p>}
@@ -368,8 +402,8 @@ export function ConnectedPlanner({ host, savedHost }: Readonly<{ host: Element; 
         <div className="api-schedule-workspace schedule-workspace">
           <div className="api-calendar-column schedule-calendar-column">
             <ApiWeekCalendar toolbar={<>
-              <button type="button" className="button quiet sem-undo" disabled={Boolean(busy) || !history.past.length} aria-label="Undo section change" onClick={() => manualCheck(history.past.at(-1) ?? [], undefined, "undo")}>Undo</button>
-              <button type="button" className="button quiet" disabled={Boolean(busy) || !history.future.length} aria-label="Redo section change" onClick={() => manualCheck(history.future.at(-1) ?? [], undefined, "redo")}>Redo</button>
+              <button type="button" className="button quiet sem-undo" disabled={Boolean(busy) || !history.past.length} aria-label="Undo section change" onClick={() => stepBack("undo")}>Undo</button>
+              <button type="button" className="button quiet" disabled={Boolean(busy) || !history.future.length} aria-label="Redo section change" onClick={() => stepBack("redo")}>Redo</button>
               <button type="button" className="button primary sem-save" disabled={!active || !request} onClick={save}>Save schedule</button><button type="button" className="button quiet" disabled={!hasWork} onClick={() => setConfirmClear(true)}>Clear</button>{savedNote && <span className="api-save-note" role="status">{savedNote}</span>}
             </>} totalCredits={active?.totalCredits ?? 0} sections={active?.sections ?? []} onDrop={crn => addCrn(crn, detail?.sections.some(s => s.crn === crn) ? detail.courseId : undefined)} onCourseDrop={dropCourse} onRemoveCourse={section => removeCourse(section.courseId)} onSectionMenu={(section, x, y) => setMenu({ section, x, y })} difficultyFor={section => difficultyOf(section.courseId, section.crn)} onSectionDragStart={section => { setMenu(null); hoverOff(() => setHoverSection(null)); setGhostFocus(null); setMoving(section); }} onSectionHover={section => section ? (moving || draggingCourse ? undefined : (prefetch(section.courseId), hoverSoon(() => setHoverSection(section)))) : hoverOff(() => setHoverSection(null))} fadedCrns={fadedCrns} onGhostEnter={ghost => setGhostFocus(ghost.key)} onSectionDragEnd={() => { setMoving(null); setGhostFocus(null); }} ghosts={ghosts} onGhostDrop={ghost => { setDraggingCourse(null); setGhostFocus(null); placePackage(ghost.courseId, ghost.crns, `${ghost.componentType.charAt(0)}${ghost.componentType.slice(1).toLowerCase()} ${ghost.sectionCode}`); }} onRemove={crn => manualCheck(active?.sections.filter(s => s.crn !== crn).map(s => s.crn) ?? [])} onOpenCourse={courseDetails} />
             {unplaced.length > 0 && <div className="api-unplaced"><span>Not on the calendar yet:</span>{unplaced.map(id => <span className="api-unplaced-course" key={id}><button type="button" onClick={() => courseDetails(id)}>{courseLabel(id)}</button><button type="button" aria-label={`Remove ${id}`} disabled={Boolean(busy)} onClick={() => removeCourse(id)}>×</button></span>)}</div>}
@@ -393,6 +427,6 @@ export function ConnectedPlanner({ host, savedHost }: Readonly<{ host: Element; 
         </details>
       </aside>
     </div>
-<dialog className="api-course-dialog" ref={dialog} onClose={() => { detailOperation.current?.abort(); }}><div className="api-dialog-bar"><button type="button" className="api-dialog-close" aria-label="Close course details" onClick={() => dialog.current?.close()}>×</button></div>{detailLoading && <p role="status">Loading course details…</p>}<ErrorNotice error={detailError} retry={() => void openDetail(detailId)} />{detail && <><CatalogCourseDetails course={detail} term={term} /><section className="api-section-packages"><h3>Add to the calendar</h3><p>Each option is a lecture together with the lab or recitation the catalog links to it. Adding one replaces the sections of this course already on the calendar, and the backend checks links, conflicts and credits. You can also drag a course from the search results onto the calendar, then drag a placed section onto a highlighted slot to switch.</p>{!sectionPackages(detail).length && <p>No linked sections are published for this course, so nothing can be placed.</p>}{sectionPackages(detail).map(p => { const placedAlready = p.crns.every(crn => active?.sections.some(section => section.crn === crn)); return <div className="api-row api-section-package" key={p.key}><span><strong>{p.label}</strong>{p.sections.map(s => <small key={s.crn}>{s.componentType} {s.sectionCode} · CRN {s.crn} · {s.status} · {s.meetings.length ? s.meetings.map(m => `${m.days.map(d => d.slice(0, 3)).join("/")} ${m.start}–${m.end}`).join(", ") : "TBA"}</small>)}</span><button type="button" className="button primary" disabled={Boolean(busy) || placedAlready} onClick={() => { placePackage(detail.courseId, p.crns, p.label); dialog.current?.close(); }}>{placedAlready ? "On calendar" : "Add to calendar"}</button></div>; })}</section></>}</dialog>
+<dialog className="api-course-dialog" aria-labelledby="cd-title" ref={dialog} onClose={() => { detailOperation.current?.abort(); }}>{detailId && <CourseDetailsModal key={`${term}:${detailId}`} courseId={detailId} term={term} termName={terms.find(t => t.term === term)?.name ?? ""} detail={detail} loading={detailLoading} error={detailError && <ErrorNotice error={detailError} retry={() => void openDetail(detailId)} />} busy={Boolean(busy)} board={board} onPlace={placeFromDetails} onRemove={removeCourse} onClose={() => dialog.current?.close()} />}</dialog>
   </div>, host)}{savedHost && createPortal(<div className="api-saved"><p>Stored in this browser only. Reopening a schedule checks the latest catalog and meeting data.</p>{!saved.length && <p>No saved schedules yet. Generate or build a schedule in Plan My Semester, then choose Save schedule.</p>}{saved.map(plan => <article className="saved-card" key={plan.id}><h2>{plan.name}</h2><p>{plan.courseIds.map(id => id.replace("-", " ")).join(" · ")}</p><p>{plan.request.term}{plan.credits ? ` · ${plan.credits} credits` : ""} · {plan.crns.length} sections{plan.savedAt ? ` · saved ${new Date(plan.savedAt).toLocaleDateString()}` : ""}</p><button type="button" className="button primary" onClick={() => loadSaved(plan)}>Open schedule</button><button type="button" onClick={() => { const name = window.prompt("Rename schedule", plan.name); if (name?.trim()) persist(saved.map(p => p.id === plan.id ? { ...p, name: name.trim().slice(0, 120) } : p)); }}>Rename</button><button type="button" onClick={() => persist(saved.filter(p => p.id !== plan.id))}>Delete</button></article>)}</div>, savedHost)}</>;
 }

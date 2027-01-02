@@ -20,6 +20,7 @@ const detail: CourseDetail = {
     { crn: "99002", sectionCode: "060", componentType: "LAB", lectureLink: "99001", credits: 0, status: "CLOSED", meetings: [],
       instructors: ["Fixture, Gamma"], instructorRatings: [{ name: "Fixture, Gamma", predictedQuality: 4.1, predictedDifficulty: 3.1, confidence: "HIGH", ratingCount: 0, courseSpecific: false }] },
   ],
+  observedRatings: [], requirements: null,
   ratingHistory: [{ name: "Fixture, Alpha", years: [
     { year: 2022, quality: 3.2, difficulty: 3.0, ratings: 5, lowSample: false }, { year: 2023, quality: 3.5, difficulty: 2.9, ratings: 2, lowSample: true },
     { year: 2024, quality: 3.9, difficulty: 2.7, ratings: 6, lowSample: false }, { year: 2025, quality: 4.0, difficulty: 2.8, ratings: 8, lowSample: false },
@@ -147,6 +148,8 @@ describe("runtime catalog client", () => {
     { ...detail, predictedRating: { ...prediction, confidence: "VERIFIED" } },
     { ...detail, conditions: [{ ...detail.conditions[0], outcome: "ELIGIBLE" }] },
     { ...detail, sections: [{ ...detail.sections[0], instructorRatings: "not a list" }] },
+    { ...detail, observedRatings: [{ name: "Fixture, Alpha", rating: 4, difficulty: 2, wouldTakeAgainPercent: 80, ratingCount: 9, lowSample: false, profileUrl: "javascript:alert(1)", department: null, matchConfirmed: true, fetchedAt: null }] },
+    { ...detail, requirements: { prerequisiteStatus: "RULE_DEFINED", prerequisiteRule: { op: "NOT", args: [], courseId: null, title: null, concurrent: false }, prerequisiteSourceText: null, corequisiteStatus: null, restrictionStatus: null, crossListings: [] } },
   ])("rejects malformed metadata without displaying invented confidence or eligibility", async course => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(course)));
     await expect(loadCourseDetail("CSE 099", "2027-SPRING")).rejects.toThrow("Invalid catalog response");

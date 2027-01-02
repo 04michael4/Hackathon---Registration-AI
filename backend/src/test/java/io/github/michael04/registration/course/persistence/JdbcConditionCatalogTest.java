@@ -38,4 +38,15 @@ class JdbcConditionCatalogTest {
 		assertThat(catalog.conditionsFor("2027-SPRING", null)).isEmpty();
 	}
 
+	@Test
+	void aRuleThatShutsStudentsOutIsNeverWordedAsOpenToThemOnly() {
+		String college = "Open to students in these colleges only (Banner codes): BU";
+		var exclusions = java.util.Set.of("MATH-076 COLLEGE", "X-001 LEVEL");
+		assertThat(JdbcConditionCatalog.message("MATH-076", "COLLEGE", college, exclusions)).isEqualTo("Not open to students in these colleges (Banner codes): BU");
+		assertThat(JdbcConditionCatalog.message("X-001", "LEVEL", "Open to these levels only: graduate", exclusions)).isEqualTo("Not open to these levels: graduate");
+		assertThat(JdbcConditionCatalog.message("CSE-403", "COLLEGE", college, exclusions)).isEqualTo(college);
+		assertThat(JdbcConditionCatalog.message("MATH-076", "PREREQUISITE", "Prerequisite: MATH 075", exclusions)).isEqualTo("Prerequisite: MATH 075");
+		assertThat(JdbcConditionCatalog.message("MATH-076", "COLLEGE", college, null)).doesNotContain("Open to").contains("See Banner");
+	}
+
 }

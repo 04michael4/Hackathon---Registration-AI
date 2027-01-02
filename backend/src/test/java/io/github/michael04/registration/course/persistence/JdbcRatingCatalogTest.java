@@ -33,12 +33,21 @@ class JdbcRatingCatalogTest {
 	}
 
 	@Test
+	void theObservedQueryReadsOnlyTheRatingViewsAndIsParameterized() {
+		String sql = JdbcRatingCatalog.OBSERVED;
+		assertThat(sql).startsWith("SELECT").contains("professor_ratings.professor_overview", "professor_ratings.instructor_rating", "banner_name = ANY(?)");
+		assertThat(sql).doesNotContain("professor_comment", "catalog_", "'");
+		assertThat(sql.toUpperCase()).doesNotContain("INSERT ", "UPDATE ", "DELETE ", "DROP ", "ALTER ", "TRUNCATE ", "CREATE ", ";");
+	}
+
+	@Test
 	void otherSchemasHaveNoRatingsAndNeverQuery() {
 		for (String schema : List.of("catalog_api", "catalog_live")) {
 			var catalog = new JdbcRatingCatalog(null, TERMS, schema, Duration.ZERO);   // a null JdbcClient would throw if it queried
 			assertThat(catalog.courseRatings("2027-SPRING", List.of("CSE-017"))).isEmpty();
 			assertThat(catalog.instructorsByCrn("2027-SPRING", "CSE-017")).isEmpty();
 			assertThat(catalog.yearlyHistory(List.of("Testwick, Alder"))).isEmpty();
+			assertThat(catalog.observedRatings(List.of("Testwick, Alder"))).isEmpty();
 		}
 	}
 
@@ -47,6 +56,7 @@ class JdbcRatingCatalogTest {
 		var catalog = new JdbcRatingCatalog(null, TERMS, "catalog_serving", Duration.ZERO);
 		assertThat(catalog.yearlyHistory(List.of())).isEmpty();
 		assertThat(catalog.yearlyHistory(null)).isEmpty();
+		assertThat(catalog.observedRatings(null)).isEmpty();
 		assertThat(catalog.yearlyHistory(java.util.Arrays.asList(" ", null))).isEmpty();
 	}
 

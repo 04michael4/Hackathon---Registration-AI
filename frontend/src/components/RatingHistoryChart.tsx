@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { YearRating } from "@/lib/api/types";
 import { qualityTrend } from "@/lib/ratingTrend";
 
@@ -11,8 +11,10 @@ const SERIES = [{ key: "quality", label: "Quality", className: "is-quality" }, {
 const fmt = (value: number | null) => value === null ? "—" : value.toFixed(2);
 const range = ([from, to]: [number, number]) => from === to ? String(from) : `${from}–${to}`;
 
-export function RatingHistoryChart({ name, years, predicted, predictedYear, predictedLabel }: Readonly<{
+export function RatingHistoryChart({ name, years, predicted, predictedYear, predictedLabel, children }: Readonly<{
   name: string; years: YearRating[]; predicted: { quality: number | null; difficulty: number | null } | null; predictedYear: number; predictedLabel: string;
+  /** More about this professor, shown under the name. */
+  children?: ReactNode;
 }>) {
   const [active, setActive] = useState<number | null>(null);
   const tooltip = useRef<HTMLDivElement>(null);
@@ -65,6 +67,7 @@ export function RatingHistoryChart({ name, years, predicted, predictedYear, pred
       {trend ? <span>Quality {trend.direction === "steady" ? "steady" : trend.direction}: {trend.recentQuality.toFixed(2)} in {range(trend.recentYears)} vs {trend.earlierQuality.toFixed(2)} in {range(trend.earlierYears)} ({trend.change > 0 ? "+" : ""}{trend.change.toFixed(2)}, {trend.ratings} ratings)</span>
         : <span>{history.length} rated {history.length === 1 ? "year" : "years"}: too few to call a trend.</span>}
     </figcaption>
+    {children}
     <ul className="rating-chart-legend" aria-hidden="true">{SERIES.map(s => <li key={s.key} className={s.className}><i></i>{s.label}</li>)}{hasPrediction && <li className="is-predicted"><i></i>{predictedLabel}</li>}<li className="is-low"><i></i>Few ratings</li></ul>
     <div className="rating-chart-plot" tabIndex={0} role="img" onKeyDown={keys} onBlur={() => show(null)}
       aria-label={`${name}: yearly quality and difficulty from ${minYear} to ${last.year}, 1 to 5 scale. ${trend ? `Quality ${trend.direction}.` : ""} Use the left and right arrow keys to read each year; the table below lists every value.`}>

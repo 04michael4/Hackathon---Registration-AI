@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import "../styles/api-planner.css";
 import "../styles/catalog-metadata.css";
+import "../styles/course-details.css";
 
 export const metadata: Metadata = {
   title: "Syllo — Course Planning",

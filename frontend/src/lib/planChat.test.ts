@@ -14,7 +14,9 @@ const schedule: Schedule = { rank: 1, score: 100, totalCredits: 7, overload: fal
 const extraction = (over: Partial<ExtractResponse> = {}, hard: Partial<ExtractResponse["preferences"]["hardConstraints"]> = {}): ExtractResponse => ({
   preferences: { hardConstraints: { requiredCourseIds: ["CSE-109", "MATH-205"], minCredits: 12, maxCredits: 18, blockedTimes: [noon], ...hard }, softPreferences: {} },
   unresolved: [], warnings: ["Credit range not mentioned; used defaults 12–18"], suggestions: [], ...over });
-const engine = (...replies: { schedules: Schedule[]; diagnostics?: string[] }[]) => {
+/** The backend's answer when an option is checked next to the calendar. */
+const checked = (issues: object[] = []) => ({ ...schedule, complete: !issues.length, issues, candidates: [] });
+const engine = (...replies: ({ schedules: Schedule[]; diagnostics?: string[] } | ReturnType<typeof checked>)[]) => {
   const fetcher = vi.fn();
   for (const r of replies) fetcher.mockResolvedValueOnce(Response.json({ term: "2027-SPRING", diagnostics: [], searchLimitReached: false, electiveAdvice: [], ...r }));
   vi.stubGlobal("fetch", fetcher);
@@ -32,14 +34,25 @@ describe("options for a chat request", () => {
     expect(reply.text).toBe("This fits for CSE109 and MATH205.");
   });
   it("keeps what is on the calendar, except courses the student asks for again", async () => {
-    const sent = engine({ schedules: [schedule] });
-    await ask(extraction(), [placedEco, lecture, lab]);
+    const sent = engine({ schedules: [schedule] }, checked());
+    expect((await ask(extraction(), [placedEco, lecture, lab])).options).toHaveLength(1);
+    expect(sent(1).crns).toEqual(["9", "1", "2", "3"]);
     expect(sent(0).preferences.hardConstraints).toMatchObject({ maxCredits: 14, blockedTimes: [noon, { days: ["THURSDAY"], start: "08:00", end: "09:00" }] });
   });
   it("says when the calendar is the problem", async () => {
     engine({ schedules: [] }, { schedules: [schedule] });
     const blocked = await ask(extraction(), [placedEco]);
     expect(blocked.options).toEqual([]); expect(blocked.text).toBe("CSE109 and MATH205 don’t fit with ECO001 on your calendar. Remove one of those and ask again.");
+  });
+  it("never offers a course that earns no credit next to one on the calendar, whatever their times", async () => {
+    const message = "There is no credit for both ECO-001 and MATH-205. Keep one.";
+    engine({ schedules: [schedule] }, checked([{ type: "CREDIT_EXCLUSION", severity: "CONFLICT", crns: ["3", "9"], message }]), { schedules: [schedule] });
+    expect(await ask(extraction(), [placedEco])).toEqual({ options: [], text: `CSE109 and MATH205 can’t be added to your calendar. ${message}` });
+  });
+  it("says there is no credit for both instead of blaming the times", async () => {
+    const diagnostic = "CSE-109 and MATH-205 can't both be taken: there is no credit for both. Keep one.";
+    engine({ schedules: [], diagnostics: [diagnostic] });
+    expect(await ask(extraction())).toEqual({ options: [], text: diagnostic });
   });
   it("lists interest matches, and schedules them only when credits were given", async () => {
     const suggestions = [{ courseId: "CSE-160", title: "Intro to Data Science", credits: 3, reason: "Matches data" }];

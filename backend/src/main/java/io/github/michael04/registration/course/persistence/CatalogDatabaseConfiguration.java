@@ -17,6 +17,7 @@ import io.github.michael04.registration.course.ConditionCatalog;
 import io.github.michael04.registration.course.CourseCatalog;
 import io.github.michael04.registration.course.CourseMetadataCatalog;
 import io.github.michael04.registration.course.RatingCatalog;
+import io.github.michael04.registration.course.RequirementCatalog;
 import io.github.michael04.registration.course.SectionCatalog;
 import io.github.michael04.registration.course.SectionLookupCatalog;
 
@@ -118,6 +119,12 @@ public class CatalogDatabaseConfiguration {
 	@Bean
 	RatingCatalog jdbcRatingCatalog(DataSource catalogDataSource, TermMapping mapping, CatalogProperties properties) {
 		return new JdbcRatingCatalog(JdbcClient.create(catalogDataSource), mapping, properties.database().schema(),
+				properties.database().cacheTtl());
+	}
+
+	@Bean
+	RequirementCatalog jdbcRequirementCatalog(DataSource catalogDataSource, TermMapping mapping, CatalogProperties properties) {
+		return new JdbcRequirementCatalog(JdbcClient.create(catalogDataSource), mapping, properties.database().schema(),
 				properties.database().cacheTtl());
 	}
 

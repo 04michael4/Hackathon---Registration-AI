@@ -52,6 +52,9 @@ export function formWith(form: PreferenceForm, rules: Rule[], dropped: Rule[] = 
   return next;
 }
 
+/** The preferences a dropped rule can live in, so Undo brings back the rules and leaves every other setting alone. */
+export const ruleFields = ({ blockedTimes, daysOff, earliest, latest, latestStart }: PreferenceForm) => ({ blockedTimes, daysOff, earliest, latest, latestStart });
+
 /** The student chose a schedule that breaks `broken`: take those rules out of the preferences, so the calendar does not report them as conflicts. */
 export function withoutRules(form: PreferenceForm, broken: Rule[]): PreferenceForm {
   if (!broken.length) return form;

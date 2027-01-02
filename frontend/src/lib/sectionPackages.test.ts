@@ -4,7 +4,7 @@ import type { CourseDetail, ScheduleSection } from "./api/types";
 
 const section = (crn: string, componentType: string, sectionCode: string, lectureLink: string | null, days: string[], start: string, end: string, status: DetailSection["status"] = "OPEN"): DetailSection =>
   ({ crn, sectionCode, componentType, lectureLink, credits: lectureLink ? 0 : 4, status, instructors: [], instructorRatings: [], meetings: [{ days, start, end, location: null }] });
-const detail = (sections: DetailSection[]): CourseDetail => ({ courseId: "TEST-101", subject: "TEST", number: "101", title: "Synthetic lab course", credits: 4, predictedRating: null, description: null, conditions: [], ratingHistory: [], sections });
+const detail = (sections: DetailSection[]): CourseDetail => ({ courseId: "TEST-101", subject: "TEST", number: "101", title: "Synthetic lab course", credits: 4, predictedRating: null, description: null, conditions: [], ratingHistory: [], observedRatings: [], requirements: null, sections });
 const placed = (courseId: string, crn: string, days: ScheduleSection["meetings"][number]["days"], start: string, end: string): ScheduleSection =>
   ({ crn, courseId, sectionCode: "010", title: courseId, credits: 3, meetings: [{ days, start, end, location: null }] });
 

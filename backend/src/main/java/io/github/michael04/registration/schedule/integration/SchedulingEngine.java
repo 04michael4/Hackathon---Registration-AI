@@ -5,6 +5,7 @@ import java.time.DayOfWeek;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * API-owned adapter boundary pending Sunny's actual ScheduleSolver implementation.
@@ -15,7 +16,13 @@ public interface SchedulingEngine {
 	Result solve(Problem problem, int nodeCap);
 
 	record Problem(List<Course> courses, Constraints constraints, SoftWeights soft, int maxResults) {}
-	record Course(String courseId, boolean required, List<Section> sections) {}
+	/** {@code excludedCourseIds}: courses that can't be in the same schedule as this one, whatever their times. */
+	record Course(String courseId, boolean required, List<Section> sections, Set<String> excludedCourseIds) {
+		/** A course that excludes no other course. */
+		public Course(String courseId, boolean required, List<Section> sections) {
+			this(courseId, required, sections, Set.of());
+		}
+	}
 	record Section(String crn, String courseId, int credits, String componentType,
 			String lectureLink, List<Meeting> meetings) {}
 	record Meeting(List<DayOfWeek> days, LocalTime start, LocalTime end) {}
