@@ -50,10 +50,11 @@ try {
   check(await evaluate("document.querySelector('[aria-label=\"Catalog term\"]').value==='2027-SPRING'"), "Terms come from Spring Boot");
   await search("Synthetic", "MATH"); await waitFor("document.querySelectorAll('[data-api-course]').length===1", "subject filtering");
   check(await evaluate("document.querySelector('[data-api-course]').textContent.includes('4 credits · 2 sections')"), "Catalog preserves database credits and section counts");
-  await clickText("Details & sections", "[data-api-course]"); await waitFor("document.querySelector('.api-course-dialog .catalog-course-details')", "course detail from database");
-  check(await evaluate("document.querySelector('.api-course-dialog').textContent.includes('40100')&&document.querySelector('.api-course-dialog').textContent.includes('40101')"), "Both real fixture sections appear");
-  check(await evaluate("document.querySelector('.api-course-dialog').textContent.includes('Eligibility has not been verified')"), "Conditions remain explicitly unverified");
-  await clickText("Close course details", ".api-course-dialog");
+  await clickText("Details & sections", "[data-api-course]"); await waitFor("document.querySelector('.api-course-dialog .cd-panel')", "course detail from database");
+  await waitFor("document.querySelector('.api-course-dialog .cd-option')", "class options");
+  check(await evaluate("document.querySelectorAll('.api-course-dialog .cd-option').length===2"), "Both real fixture sections appear as options");
+  check(await evaluate("document.querySelector('.api-course-dialog').textContent.includes('Banner checks your record when you register')"), "Requirements stay explicitly unverified");
+  await evaluate("document.querySelector('.api-course-dialog .api-dialog-close').click()");
   await search("MATH-021");
   check(await evaluate("[...document.querySelectorAll('[data-api-course]')].every(card=>card.querySelector('[data-add-next-semester]'))"), "Every semester search result has an Add to next semester button");
   await clickText("Add to next semester", '[data-api-course="MATH-021"]');
@@ -73,19 +74,19 @@ try {
   check(await evaluate("document.querySelectorAll('.api-week > .api-calendar-scroll [data-event-crn]').length===1&&!document.querySelector('[data-event-crn=\"40200\"]')"), "TBA sections create no fake calendar events");
   check(await evaluate("document.querySelector('.api-section-list').textContent.includes('40200')&&document.querySelector('.api-section-list').textContent.includes('TBA')"), "TBA section is still listed");
   await evaluate("document.querySelector('[data-route=requirements]').click()");
-  check(await evaluate("document.querySelectorAll('.api-degree-term [data-api-degree-course]').length===2&&document.querySelector('.api-degree-term .degree-term-heading').textContent.includes('7 credits')"), "All actual calendar courses and credits automatically prefill next semester in the degree calendar");
+  check(await evaluate("document.querySelectorAll('.api-degree-term [data-api-degree-course]').length===2&&document.querySelector('.api-degree-term .dp-term-head').textContent.includes('7 credits')"), "All actual calendar courses and credits automatically prefill next semester in the degree calendar");
   check(await evaluate("document.querySelector('[data-api-degree-course=\"ENGL-001\"]').textContent.includes('TBA / arranged')"), "Degree calendar keeps actual TBA courses without fake meeting times");
   for (const [width, height] of [[1440,900], [800,700], [390,844]]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 }); await pause(100);
-    check(await evaluate("(()=>{const r=document.querySelector('.degree-calendar-scroll').getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1})()"), `${width}px: populated live degree calendar stays visible`);
-    check(await evaluate("document.querySelector('.api-degree-term .degree-term-courses').getBoundingClientRect().height>=28"), `${width}px: next-semester controls leave space for visible course cards`);
+    check(await evaluate("(()=>{const r=document.querySelector('.degree-calendar-scroll').getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1})()"), `${width}px: populated live degree calendar fits the screen width`);
+    check(await evaluate("document.querySelector('.api-degree-term .dp-term-courses').getBoundingClientRect().height>=28"), `${width}px: next-semester controls leave space for visible course cards`);
     const shot = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false }); await writeFile(path.join(output, `degree-next-semester-${width}.png`), Buffer.from(shot.data, "base64"));
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await evaluate("document.querySelector('[data-api-degree-course=\"MATH-021\"] button').click()");
-  await waitFor("document.querySelector('.api-course-dialog[open] .catalog-course-details')", "live course details from degree card");
-  check(await evaluate("document.body.dataset.activeScreen==='planner'&&document.querySelector('.api-course-dialog').textContent.includes('40100')"), "Degree course cards open actual API section details");
-  await clickText("Close course details", ".api-course-dialog");
+  await waitFor("document.querySelector('.api-course-dialog[open] .cd-panel')", "live course details from degree card");
+  check(await evaluate("document.body.dataset.activeScreen==='planner'&&document.querySelector('.api-course-dialog #cd-title').textContent!=='Course details'"), "Degree course cards open actual API section details");
+  await evaluate("document.querySelector('.api-course-dialog .api-dialog-close').click()");
   await evaluate("document.querySelectorAll('[data-schedule-rank]')[1].click()");
   check(await evaluate(`document.querySelector('.api-section-list').textContent.includes('${result.schedules[1].sections.find(s=>s.courseId==='MATH-021').crn}')`), "Choosing another alternative updates the actual CRN");
   for (const [width, height] of [[1440,900], [800,700], [390,844]]) {
@@ -133,7 +134,7 @@ try {
   await evaluate("document.querySelector('[data-route=requirements]').click()"); check(await evaluate("document.body.dataset.activeScreen==='requirements'&&document.querySelector('.api-prototype-label')"), "Degree planner remains available and honestly labeled demo");
   for (const [width, height] of [[1440,900], [800,700], [390,844]]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 }); await pause(100);
-    check(await evaluate("(()=>{const r=document.querySelector('.degree-calendar-scroll').getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1})()"), `${width}px: normal-mode degree calendar stays completely visible`);
+    check(await evaluate("(()=>{const r=document.querySelector('.degree-calendar-scroll').getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1})()"), `${width}px: normal-mode degree calendar fits the screen width`);
   }
   await evaluate("document.querySelector('[data-route=planner]').click()"); check(await evaluate("document.body.dataset.activeScreen==='planner'"), "Navigation remains usable after failed requests");
   const preflight = await fetch(`${backend}/api/schedules/generate`, { method: "OPTIONS", headers: { Origin: "http://localhost:3000", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type" } });

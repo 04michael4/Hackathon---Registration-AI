@@ -263,7 +263,94 @@
     return { left: Math.min(x1, x2), top: Math.min(y1, y2), right: Math.max(x1, x2), bottom: Math.max(y1, y2) };
   }
 
+  /* ---------- Degree timeline: which semesters exist, and where the student is in them ---------- */
+
+  const SEASONS = ['spring', 'summer', 'fall'];
+  const SEASON_LABEL = { spring: 'Spring', summer: 'Summer', fall: 'Fall' };
+  const GRADUATION_MONTH = { spring: 'May', summer: 'August', fall: 'December' };
+  /** Approximate first and last day [month, day] of each season. Only used to say "in progress" or "ended", never to lock a record. */
+  const SEASON_DAYS = { spring: [[1, 12], [5, 20]], summer: [[5, 21], [8, 20]], fall: [[8, 21], [12, 20]] };
+
+  /** "fall-2026" → its parts and a position that sorts chronologically; null when it isn't a semester id. */
+  function parseTerm(id) {
+    const match = /^(spring|summer|fall)-(\d{4})$/.exec(String(id ?? ''));
+    if (!match) return null;
+    const season = match[1], year = Number(match[2]);
+    return { id: match[0], season, year, order: year * 3 + SEASONS.indexOf(season), label: `${SEASON_LABEL[season]} ${year}`, academicYear: season === 'fall' ? year : year - 1 };
+  }
+  const termAt = order => `${SEASONS[order % 3]}-${Math.floor(order / 3)}`;
+  const graduationLabel = id => { const term = parseTerm(id); return term ? `${GRADUATION_MONTH[term.season]} ${term.year}` : ''; };
+  /** The fall or spring after a semester. Summers are only ever added on purpose. */
+  function nextRegularTerm(id) { let order = parseTerm(id).order + 1; if (order % 3 === 1) order++; return termAt(order); }
+
+  /**
+   * A usable timeline from stored data. It always covers every semester that has an academic record, and a recorded semester can't be a
+   * leave, so no stored value can hide completed work.
+   */
+  function normalizeTimeline(raw, fallback, recorded) {
+    const source = raw && typeof raw === 'object' ? raw : {};
+    const records = recorded.map(parseTerm).filter(Boolean).map(t => t.order);
+    let start = (parseTerm(source.start) || parseTerm(fallback.start)).order, end = (parseTerm(source.end) || parseTerm(fallback.end)).order;
+    if (end < start) { start = parseTerm(fallback.start).order; end = parseTerm(fallback.end).order; }
+    start = Math.min(start, ...records); end = Math.max(end, ...records);
+    const list = value => [...new Set(Array.isArray(value) ? value : [])].map(parseTerm).filter(t => t && t.order >= start && t.order <= end).sort((a, b) => a.order - b.order);
+    return { start: termAt(start), end: termAt(end), summers: list(source.summers).filter(t => t.season === 'summer').map(t => t.id), leaves: list(source.leaves).filter(t => !records.includes(t.order)).map(t => t.id) };
+  }
+
+  /** Every semester from start to graduation: all falls and springs, the summers the student added, and summers that start, end or have a record. */
+  function timelineTerms(timeline, recorded) {
+    const start = parseTerm(timeline.start).order, end = parseTerm(timeline.end).order, lastRecord = Math.max(-1, ...recorded.map(id => parseTerm(id).order));
+    const terms = [];
+    for (let order = start; order <= end; order++) {
+      const term = parseTerm(termAt(order));
+      if (term.season === 'summer' && order !== start && order !== end && !timeline.summers.includes(term.id) && !recorded.includes(term.id)) continue;
+      terms.push({ ...term, past: order <= lastRecord, recorded: recorded.includes(term.id), leave: timeline.leaves.includes(term.id) });
+    }
+    return terms;
+  }
+
+  /**
+   * Where each semester stands on a given day: completed (has a record), no-record, ended (over, but nothing recorded yet), in-progress,
+   * upcoming (the first one still to come), planned or leave.
+   */
+  function termStatuses(terms, today) {
+    const day = today.getFullYear() * 10000 + (today.getMonth() + 1) * 100 + today.getDate(), at = (term, edge) => term.year * 10000 + SEASON_DAYS[term.season][edge][0] * 100 + SEASON_DAYS[term.season][edge][1];
+    const out = {}; let upcoming = false;
+    terms.forEach(term => {
+      if (term.leave) out[term.id] = 'leave';
+      else if (term.past) out[term.id] = term.recorded ? 'completed' : 'no-record';
+      else if (day > at(term, 1)) out[term.id] = 'ended';
+      else if (day >= at(term, 0)) out[term.id] = 'in-progress';
+      else { out[term.id] = upcoming ? 'planned' : 'upcoming'; upcoming = true; }
+    });
+    return out;
+  }
+
+  /**
+   * The semesters of the focused view: the last finished one and the next two to study in, a semester in progress first among them. Leaves in
+   * between stay visible but don't use up a place. With fewer than two ahead, or none behind, the other side fills the three places.
+   */
+  function focusTerms(terms, statuses) {
+    const done = terms.filter(t => ['completed', 'ended'].includes(statuses[t.id])), ahead = terms.filter(t => ['in-progress', 'upcoming', 'planned'].includes(statuses[t.id]));
+    const next = ahead.slice(0, done.length ? 2 : 3), shown = [...done.slice(next.length - 3), ...next];
+    if (!shown.length) return [];
+    const orders = shown.map(t => t.order), from = Math.min(...orders), to = Math.max(...orders);
+    return terms.filter(t => shown.includes(t) || (t.leave && t.order > from && t.order < to));
+  }
+
+  /** Semesters grouped by academic year (fall to summer), numbered from the student's first year. */
+  function academicYears(terms) {
+    const years = [];
+    terms.forEach(term => {
+      let year = years.find(y => y.start === term.academicYear);
+      if (!year) { year = { start: term.academicYear, label: `${term.academicYear}–${String(term.academicYear + 1).slice(-2)}`, number: term.academicYear - terms[0].academicYear + 1, terms: [] }; years.push(year); }
+      year.terms.push(term);
+    });
+    return years;
+  }
+
   return {
+    parseTerm, termAt, graduationLabel, nextRegularTerm, normalizeTimeline, timelineTerms, termStatuses, focusTerms, academicYears,
     CATEGORIES, courseCategory, creditProgress, interestScore, degreeSearch, rectsIntersect, rectFromPoints,
     codeKey, searchScore, semesterSearch,
     CLASS_TYPES, courseList,

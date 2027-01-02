@@ -52,7 +52,7 @@ function loadDemoStore(): SylloStore {
     crypto: globalThis.crypto,
     localStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => void storage.set(k, v) },
   });
-  vm.runInContext(fs.readFileSync(path.join(process.cwd(), "public", "reference", "data.js"), "utf8"), context);
+  for (const file of ["planner-logic.js", "data.js"]) vm.runInContext(fs.readFileSync(path.join(process.cwd(), "public", "reference", file), "utf8"), context);
   const S = window.Syllo as SylloStore;
   Object.assign(S, { showToast: () => {} });
   return S;

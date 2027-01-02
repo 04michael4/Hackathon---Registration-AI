@@ -64,10 +64,12 @@
   }
   function syncCalendarToDegree(){
     if(document.documentElement.dataset.sylloMode==='api'){navigate('requirements');showToast('Next semester is up to date','Your live semester courses appear automatically in the degree calendar.');return;}
-    const next=S.nextTerm,later=S.terms.find(t=>!t.past&&t.id!==next).id,candidate=JSON.parse(JSON.stringify(S.state.degree)),ids=S.state.planner;
+    const next=S.nextTerm,later=S.terms.find(t=>t.id!==next&&!S.closedReason(t))?.id,candidate=JSON.parse(JSON.stringify(S.state.degree)),ids=S.state.planner;
+    if(S.closedReason(S.terms.find(t=>t.id===next))){showToast('This semester is not open in your degree plan','Check your timeline in the Degree Planner.');return}
     const deferred=candidate[next].filter(id=>!ids.includes(id));
+    if(deferred.length&&!later){showToast('No later semester to move courses to','Extend your graduation in the Degree Planner first.');return}
     S.terms.filter(t=>!t.past).forEach(t=>{candidate[t.id]=candidate[t.id].filter(id=>!ids.includes(id))});
-    candidate[next]=[...ids];candidate[later]=[...new Set([...candidate[later],...deferred])];
+    candidate[next]=[...ids];if(later)candidate[later]=[...new Set([...candidate[later],...deferred])];
     const reasons=S.sequenceIssues(candidate);
     if(reasons.length){showToast('Review your degree sequence first',reasons.slice(0,2).join(' '));return}
     S.change('Use semester calendar in degree plan',state=>{state.degree=candidate;S.slots.forEach(slot=>{if(ids.includes(state.electives[slot.id]))state.electives[slot.id]=null})});

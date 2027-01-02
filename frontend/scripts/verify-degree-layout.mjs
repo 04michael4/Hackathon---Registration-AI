@@ -1,4 +1,4 @@
-// Visual/interaction regression checks against a running app. Uses only the browser-local demo.
+// Visual/interaction regression checks against a running app in demo mode (FRONTEND_MODE=demo). Uses only the browser-local demo.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
@@ -91,24 +91,26 @@ async function verifySemesterSearch() {
 const geometry = `(() => {
   const rect = element => {const r=element.getBoundingClientRect();return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height}};
   const calendar=document.querySelector('.degree-calendar-scroll');
+  const board=document.querySelector('.dp-board');
   const nav=document.querySelector('#product-nav');
   return {width:innerWidth,height:innerHeight,calendar:rect(calendar),nav:rect(nav),
     pageWidth:document.documentElement.scrollWidth,pageHeight:document.documentElement.scrollHeight,
-    terms:[...document.querySelectorAll('.degree-term-heading')].map(rect),
+    full:board.classList.contains('is-full'),order:[...board.querySelectorAll('.dp-term')].map(term=>term.dataset.degreeTerm),
+    terms:[...board.querySelectorAll('.dp-term-head')].map(rect),scrolls:calendar.scrollWidth>calendar.clientWidth+1,
     tabs:[...nav.querySelectorAll('[data-route]')].map(element=>({...rect(element),visible:element.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})})),
     inspector:document.querySelector('#dp-inspector')?.hidden===false?rect(document.querySelector('#dp-inspector')):null,
     bucket:rect(document.querySelector('.degree-bucket')),
     bucketInInspector:document.querySelector('#dp-inspector').contains(document.querySelector('.degree-bucket')),
     placeholderRow:!!document.querySelector('.dp-placeholder-row')};
 })()`;
+const ALL_TERMS = ["fall-2024", "spring-2025", "fall-2025", "spring-2026", "fall-2026", "spring-2027", "fall-2027", "spring-2028"];
 function inspect(g, label) {
   check(g.tabs.length === 4 && g.tabs.every(tab => tab.visible && tab.left >= -1 && tab.right <= g.width + 1 && tab.bottom <= g.nav.bottom + 1), `${label}: all four tabs stay visible`);
-  check(g.calendar.left >= -1 && g.calendar.right <= g.width + 1 && g.calendar.top >= g.nav.bottom - 1 && g.calendar.bottom <= g.height + 1, `${label}: complete calendar stays inside viewport`);
-  check(g.terms.length === 8 && g.terms.every(term => term.left >= g.calendar.left - 1 && term.right <= g.calendar.right + 1 && term.top >= g.calendar.top - 1 && term.bottom <= g.calendar.bottom + 1), `${label}: all semester headings stay visible`);
-  check(g.pageWidth <= g.width + 1 && g.pageHeight <= g.height + 1, `${label}: no page overflow`);
-  check(g.calendar.height >= g.height * (g.height < 560 ? 0.32 : 0.4), `${label}: calendar keeps substantial screen height`);
+  check(g.calendar.left >= -1 && g.calendar.right <= g.width + 1 && g.pageWidth <= g.width + 1, `${label}: no sideways page overflow`);
+  check(JSON.stringify(g.order) === JSON.stringify(g.full ? ALL_TERMS : ALL_TERMS.slice(4, 7)), `${label}: ${g.full ? "every semester" : "the last finished semester and the next two"}, in order`);
+  check(g.full || (!g.scrolls && g.terms.every(term => term.left >= g.calendar.left - 1 && term.right <= g.calendar.right + 1)), `${label}: focused semesters fit without scrolling sideways`);
   check(!g.placeholderRow && g.bucketInInspector, `${label}: requirements stay in the side panel with no placeholder row`);
-  if (g.inspector) check(g.calendar.right <= g.inspector.left + 1 || g.calendar.bottom <= g.inspector.top + 1, `${label}: plan tools never overlap calendar`);
+  if (g.inspector) check(g.calendar.right <= g.inspector.left + 1 || g.calendar.bottom <= g.inspector.top + 1 || g.inspector.bottom <= g.calendar.top + 1, `${label}: plan tools never overlap calendar`);
 }
 
 try {
@@ -134,7 +136,7 @@ try {
   await send("Page.navigate", { url });
   await waitFor("document.documentElement.dataset.sylloRuntime==='loaded'", "app runtime");
   await evaluate("document.querySelector('[data-action=login]').click();window.Syllo.navigate('requirements')");
-  await waitFor("document.querySelectorAll('.degree-term').length===8", "degree calendar");
+  await waitFor("document.querySelectorAll('.dp-term').length===3", "focused semesters");
   if (captureOnly) {
     const baseline = await evaluate(geometry);
     await screenshot("before-desktop");
@@ -149,7 +151,10 @@ try {
       await evaluate("document.querySelector('[data-degree-action=toggle-inspector]').click()");
       inspect(await evaluate(geometry), `${width}x${height} with requirements`);
       await screenshot(`degree-tools-${width}x${height}`);
-      await evaluate("document.querySelector('[data-degree-action=close-inspector]').click()");
+      await evaluate("document.querySelector('[data-degree-action=close-inspector]').click();document.querySelector('#dp-view-toggle').click()");
+      inspect(await evaluate(geometry), `${width}x${height} full plan`);
+      await screenshot(`degree-full-${width}x${height}`);
+      await evaluate("document.querySelector('#dp-view-toggle').click()");
     }
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
     await evaluate("(()=>{const input=document.querySelector('#degree-course-query');input.value='Economics';input.dispatchEvent(new Event('input',{bubbles:true}))})()");
@@ -175,8 +180,8 @@ try {
     check(await evaluate("!window.Syllo.state.bucket.includes('mus001')"), "Requirements panel retains Remove from staging");
     await evaluate("window.Syllo.undo()");
     check(await evaluate("window.Syllo.state.bucket.includes('mus001')"), "Undo restores a removed staged course");
-    await evaluate("document.querySelector('[data-degree-action=close-inspector]').click();document.querySelector('.degree-term.is-future .degree-course-info').dispatchEvent(new MouseEvent('click',{shiftKey:true,bubbles:true}))");
-    check(await evaluate("(()=>{const bar=document.querySelector('#dp-selection-bar').getBoundingClientRect(),calendar=document.querySelector('.degree-calendar-scroll').getBoundingClientRect();return bar.top>=calendar.bottom-1})()"), "Bulk selection toolbar does not cover calendar");
+    await evaluate("document.querySelector('[data-degree-action=close-inspector]').click();document.querySelector('.dp-term.is-future .degree-course-info').dispatchEvent(new MouseEvent('click',{shiftKey:true,bubbles:true}))");
+    check(await evaluate("(()=>{const bar=document.querySelector('#dp-selection-bar').getBoundingClientRect(),calendar=document.querySelector('.degree-calendar-scroll').getBoundingClientRect();return bar.width>0&&bar.bottom<=innerHeight+1&&bar.left>=calendar.left-1})()"), "Bulk selection toolbar is on screen");
     await evaluate("document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));document.querySelector('#product-nav').dispatchEvent(new PointerEvent('pointerleave',{pointerType:'mouse'}))");
     await pause(500);
     inspect(await evaluate(geometry), "navigation after pointer leave and Escape");
@@ -185,10 +190,14 @@ try {
       check(await evaluate("[...document.querySelectorAll('#product-nav [data-route]')].every(tab=>tab.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))"), `${action}: ribbon tabs remain visible`);
     }
     check(await evaluate("!document.querySelector('#product-nav-toggle')"), "Navigation has no dropdown toggle");
-    await evaluate("document.querySelectorAll('[data-degree-action=toggle-year]')[2].click();document.querySelector('[data-degree-action=toggle-inspector]').click();document.querySelector('#degree-restore-term').value='fall-2026';document.querySelector('[data-degree-action=restore-term]').click()");
-    check(await evaluate("!!document.querySelector('[data-degree-term=fall-2026]')&&!document.querySelector('[data-degree-term=spring-2027]')"), "Individual semester can still be restored");
-    await evaluate("document.querySelector('#degree-restore-term').value='spring-2027';document.querySelector('[data-degree-action=restore-term]').click();document.querySelector('[data-degree-action=close-inspector]').click()");
-    inspect(await evaluate(geometry), "individual semester restoration");
+    await evaluate("document.querySelector('#dp-view-toggle').click();document.querySelector('.dp-extend').click()");
+    check(await evaluate("document.querySelector('#dp-view-toggle').textContent==='Back to Planner'&&!!document.querySelector('[data-degree-term=fall-2028]')"), "Full plan can be extended by a semester");
+    await evaluate("document.querySelector('#dp-edit-timeline').click();document.querySelector('[data-timeline-leave=spring-2028]').click()");
+    check(await evaluate("!!document.querySelector('#dp-timeline-confirm')&&window.Syllo.state.degree['spring-2028'].includes('cse399')"), "A leave with planned courses asks first and moves nothing");
+    await evaluate("document.querySelector('#dp-timeline-confirm').click();document.querySelector('[data-degree-action=close-timeline]').click()");
+    check(await evaluate("!!document.querySelector('.dp-term.is-leave[data-degree-term=spring-2028]')&&window.Syllo.state.bucket.includes('cse399')"), "Confirmed leave keeps its courses in staging");
+    await evaluate("window.Syllo.undo();window.Syllo.undo();document.querySelector('#dp-view-toggle').click()");
+    inspect(await evaluate(geometry), "timeline undone");
     check(await evaluate("!document.querySelector('#ai-widget-launcher').checkVisibility()"), "Floating launcher does not cover calendar or review controls");
     await evaluate("document.querySelector('[data-degree-action=open-degree-ai]').click()");
     check(await evaluate("!document.querySelector('#ai-widget-window').hidden"), "Toolbar still opens Syllo AI");

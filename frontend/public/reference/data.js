@@ -57,11 +57,17 @@
   };
   Object.entries(alternatives).forEach(([id,list])=>{catalog[id].alternatives=list});
   const completed = new Set(['cse007','cse017','math022']);
-  const terms = [2024,2025,2026,2027].flatMap(year => [{id:`fall-${year}`,label:`Fall ${year}`,season:'fall',year,past:year<2027},{id:`spring-${year+1}`,label:`Spring ${year+1}`,season:'spring',year:year+1,past:year+1<2027}]);
+  const T=globalThis.SylloPlannerLogic;
+  // Credits on the demo transcript, by semester. These semesters are the academic record: always shown, never editable.
+  const historicalTermCredits={'fall-2024':16,'spring-2025':17,'fall-2025':16,'spring-2026':17,'fall-2026':16};
+  const recorded=Object.keys(historicalTermCredits);
+  const defaultTimeline={start:'fall-2024',end:'spring-2028',summers:[],leaves:[]};
+  // Rebuilt in place from state.timeline, so every script keeps reading the same list.
+  const terms=[];
   // Two free-elective slots. Any number of credits is fine; the semester total is what's capped.
   const slots=[{id:'elective-a',term:'spring-2028'},{id:'elective-b',term:'spring-2028'}];
   const MAX_TERM_CREDITS=21;
-  const defaults={version:3,role:'student',planner:['cse241','math231'],degree:{'fall-2024':['cse007'],'spring-2025':['cse017','math022'],'fall-2025':[],'spring-2026':[],'fall-2026':[],'spring-2027':['cse241','math231','ds210','cse109'],'fall-2027':['cse202','cse303','cse398','cse252'],'spring-2028':['cse399','phil114']},electives:{'elective-a':null,'elective-b':null},saved:[],bucket:[],minors:['ds-minor'],review:{status:'draft',comments:[],notifications:[]},preferences:{start:540,end:1020,dayOff:'Fri',professor:'',minCredits:12,maxCredits:16,seeds:['cse241','math231'],aiOpen:false},chat:[],draft:''};
+  const defaults={version:3,role:'student',timeline:defaultTimeline,planner:['cse241','math231'],degree:{'fall-2024':['cse007'],'spring-2025':['cse017','math022'],'fall-2025':[],'spring-2026':[],'fall-2026':[],'spring-2027':['cse241','math231','ds210','cse109'],'fall-2027':['cse202','cse303','cse398','cse252'],'spring-2028':['cse399','phil114']},electives:{'elective-a':null,'elective-b':null},saved:[],bucket:[],minors:['ds-minor'],review:{status:'draft',comments:[],notifications:[]},preferences:{start:540,end:1020,dayOff:'Fri',professor:'',minCredits:12,maxCredits:16,seeds:['cse241','math231'],aiOpen:false},chat:[],draft:''};
   const clone = value => JSON.parse(JSON.stringify(value));
   const storageKey='syllo-planning-v3';
   let state=clone(defaults),storageAvailable=true;
@@ -70,7 +76,8 @@
     if(stored?.version===3){
       state={...state,...stored,preferences:{...defaults.preferences,...stored.preferences},review:{...defaults.review,...stored.review}};
       state.planner=Array.isArray(state.planner)?[...new Set(state.planner.filter(id=>catalog[id]))]:defaults.planner;
-      state.degree=Object.fromEntries(terms.map(term=>[term.id,Array.isArray(state.degree?.[term.id])?state.degree[term.id].filter(id=>catalog[id]):clone(defaults.degree[term.id])]));
+      state.timeline=T.normalizeTimeline(state.timeline,defaultTimeline,recorded);
+      state.degree=Object.fromEntries([...new Set([...Object.keys(defaults.degree),...Object.keys(state.degree||{})])].filter(T.parseTerm).map(id=>[id,Array.isArray(state.degree?.[id])?state.degree[id].filter(c=>catalog[c]):clone(defaults.degree[id]||[])]));
       state.electives=Object.fromEntries(slots.map(slot=>[slot.id,catalog[state.electives?.[slot.id]]?state.electives[slot.id]:null]));
       state.saved=Array.isArray(state.saved)?state.saved.filter(item=>item&&Array.isArray(item.courses)).map(item=>({...item,courses:item.courses.filter(id=>catalog[id])})):[];
       if(!Array.isArray(state.review.comments))state.review.comments=[];
@@ -81,23 +88,30 @@
       if(!['student','advisor'].includes(state.role))state.role='student';
     }
   } catch(error){ storageAvailable=false; }
+  refreshTerms();
+  // A course stored in a semester that isn't open on the timeline is staged, never dropped.
+  Object.keys(state.degree).forEach(id=>{if(terms.some(t=>t.id===id&&!t.leave))return;state.degree[id].forEach(c=>{if(!completed.has(c)&&!state.bucket.includes(c))state.bucket.push(c)});state.degree[id]=[]});
+  function refreshTerms(){terms.splice(0,terms.length,...T.timelineTerms(state.timeline,recorded));terms.forEach(t=>{if(!Array.isArray(state.degree[t.id]))state.degree[t.id]=[]})}
+  const statuses=()=>T.termStatuses(terms,new Date());
+  /** Why nothing can be placed in a semester, or null when it is open for planning. */
+  function closedReason(term){if(!term||term.past)return 'Choose a future semester.';const status=statuses()[term.id];return status==='leave'?`${term.label} is a leave of absence.`:status==='ended'?`${term.label} has already ended.`:null}
   const listeners=new Set(),history=[],future=[];
   const escape = value => String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   function persist(){try{localStorage.setItem(storageKey,JSON.stringify(state));storageAvailable=true;return true}catch(error){storageAvailable=false;return false}}
   function emit(){listeners.forEach(fn=>fn())}
-  function planSnapshot(){return clone({planner:state.planner,degree:state.degree,electives:state.electives,saved:state.saved,preferences:state.preferences,bucket:state.bucket,minors:state.minors})}
+  function planSnapshot(){return clone({planner:state.planner,degree:state.degree,electives:state.electives,saved:state.saved,preferences:state.preferences,bucket:state.bucket,minors:state.minors,timeline:state.timeline})}
   function change(label,mutator){
-    const before=planSnapshot(),degreeBefore=JSON.stringify([state.degree,state.electives]);
-    mutator(state);
+    const before=planSnapshot(),degreeBefore=JSON.stringify([state.degree,state.electives,state.timeline]);
+    mutator(state);refreshTerms();
     if(JSON.stringify(before)!==JSON.stringify(planSnapshot())){
       history.push({label,snapshot:before});if(history.length>50)history.shift();
       future.length=0;
-      if(degreeBefore!==JSON.stringify([state.degree,state.electives]))state.review.status='draft';
+      if(degreeBefore!==JSON.stringify([state.degree,state.electives,state.timeline]))state.review.status='draft';
     }
     persist();emit();
   }
-  function undo(){if(!history.length)return false;const previous=history.pop(),degreeBefore=JSON.stringify([state.degree,state.electives]);future.push({label:previous.label,snapshot:planSnapshot()});Object.assign(state,previous.snapshot);if(degreeBefore!==JSON.stringify([state.degree,state.electives]))state.review.status='draft';persist();emit();S.showToast('Change undone',previous.label);return true}
-  function redo(){if(!future.length)return false;const next=future.pop(),degreeBefore=JSON.stringify([state.degree,state.electives]);history.push({label:next.label,snapshot:planSnapshot()});Object.assign(state,next.snapshot);if(degreeBefore!==JSON.stringify([state.degree,state.electives]))state.review.status='draft';persist();emit();S.showToast('Change redone',next.label);return true}
+  function undo(){if(!history.length)return false;const previous=history.pop(),degreeBefore=JSON.stringify([state.degree,state.electives,state.timeline]);future.push({label:previous.label,snapshot:planSnapshot()});Object.assign(state,previous.snapshot);refreshTerms();if(degreeBefore!==JSON.stringify([state.degree,state.electives,state.timeline]))state.review.status='draft';persist();emit();S.showToast('Change undone',previous.label);return true}
+  function redo(){if(!future.length)return false;const next=future.pop(),degreeBefore=JSON.stringify([state.degree,state.electives,state.timeline]);history.push({label:next.label,snapshot:planSnapshot()});Object.assign(state,next.snapshot);refreshTerms();if(degreeBefore!==JSON.stringify([state.degree,state.electives,state.timeline]))state.review.status='draft';persist();emit();S.showToast('Change redone',next.label);return true}
   function timeValue(value,period){const match=value.trim().match(/(\d+):(\d+)\s*(AM|PM)?/i);if(!match)return null;return (Number(match[1])%12+((match[3]||period||'AM').toUpperCase()==='PM'?12:0))*60+Number(match[2])}
   function timeRange(id){const c=typeof id==='string'?catalog[id]:id;if(!c?.time)return null;const parts=c.time.split('–');if(parts.length!==2)return null;const period=parts[1].match(/AM|PM/i)?.[0];return[timeValue(parts[0],period),timeValue(parts[1],period)]}
   function days(id){return (typeof id==='string'?catalog[id]:id)?.days?.split('/').map(day=>day.trim().slice(0,3)).filter(Boolean)||[]}
@@ -122,7 +136,8 @@
       c.prereqs.forEach(prereq=>{if(completed.has(prereq))return;const earlier=terms.slice(0,index).some(t=>(degree[t.id]||[]).includes(prereq));if(!earlier)issues.push(`${c.code} must be in a later semester than ${catalog[prereq]?.code||prereq}.`)});
     }));return issues;
   }
-  const effectiveSlots=()=>slots.map(slot=>({...slot,term:state.preferences.degreeElectiveTerms?.[slot.id]||slot.term}));
+  /** An elective slot whose semester left the timeline moves to the last semester the student studies in. */
+  const effectiveSlots=()=>slots.map(slot=>{const term=state.preferences.degreeElectiveTerms?.[slot.id]||slot.term,open=terms.filter(t=>!t.leave);return{...slot,term:open.some(t=>t.id===term)?term:open.at(-1).id}});
   /** Credits planned in a semester: its courses plus any elective-slot course placed there. */
   function termCredits(termId,degree=state.degree,electives=state.electives){
     return (degree[termId]||[]).reduce((sum,id)=>sum+(catalog[id]?.credits||0),0)+effectiveSlots().filter(slot=>slot.term===termId).reduce((sum,slot)=>sum+(catalog[electives[slot.id]]?.credits||0),0);
@@ -154,9 +169,7 @@
     terms.filter(t=>!t.past).forEach(t=>{const total=termCredits(t.id,degree,electives);if(total>MAX_TERM_CREDITS)issues.push(`${t.label} has ${total} credits; a semester can have at most ${MAX_TERM_CREDITS}.`)});
     const plannedCredits=[...new Set([...ids,...selected])].reduce((sum,id)=>sum+(catalog[id]?.credits||0),0),totalCredits=82+plannedCredits;
     if(totalCredits<120)issues.push(`${120-totalCredits} more credits are needed to reach the demo 120-credit requirement.`);
-    const lastIndex=Math.max(...terms.map((t,i)=>(degree[t.id]?.length||slots.some(slot=>slot.term===t.id&&electives[slot.id]))?i:0));
-    const finalTerm=terms[lastIndex];
-    return{valid:issues.length===0,issues:[...new Set(issues)],plannedCredits,totalCredits,graduation:issues.length?'Plan incomplete':`${finalTerm.season==='spring'?'May':'December'} ${finalTerm.year}`,missing};
+    return{valid:issues.length===0,issues:[...new Set(issues)],plannedCredits,totalCredits,graduation:issues.length?'Plan incomplete':T.graduationLabel(state.timeline.end),missing};
   }
   function moveDegree(id,from,to){
     const current=terms.find(t=>t.id===from),target=terms.find(t=>t.id===to);
@@ -164,6 +177,7 @@
     if(!current||!target||(!state.degree[from]?.includes(id)&&!elective))return{ok:false,reasons:['Course or semester not found.']};
     if(current.past||target.past||completed.has(id))return{ok:false,reasons:['Completed semesters are locked.']};
     if(from===to)return{ok:true,reasons:[]};
+    if(closedReason(target))return{ok:false,reasons:[closedReason(target)]};
     if(elective){
       const c=catalog[id],targetIndex=terms.indexOf(target),reasons=[];
       if(!c.terms.includes(target.season))reasons.push(`${c.code} is not offered in ${target.label}.`);
@@ -185,7 +199,7 @@
    */
   function moveCourses(ids,to,label){
     const target=to==='bucket'?null:terms.find(t=>t.id===to);
-    if(to!=='bucket'&&(!target||target.past))return{ok:false,reasons:['Choose a future semester.'],moved:[]};
+    if(to!=='bucket'&&closedReason(target))return{ok:false,reasons:[closedReason(target)],moved:[]};
     const movable=ids.filter(id=>catalog[id]&&!completed.has(id)&&locate(id)!==null&&!terms.find(t=>t.id===locate(id))?.past&&locate(id)!==to);
     if(!movable.length)return{ok:false,reasons:['Those courses are already there, completed, or held in an elective slot.'],moved:[]};
     const degree=clone(state.degree);let bucket=[...state.bucket];
@@ -225,7 +239,30 @@
     if(added||fresh.length)change(`Add ${program.name}`,current=>{if(!current.minors.includes(id))current.minors=[...current.minors,id];current.bucket=[...current.bucket,...fresh.filter(c=>!current.bucket.includes(c))]});
     return{added,staged:fresh};
   }
+  /**
+   * Changes the start, graduation, summers or leaves. Recorded semesters can't be cut off or become a leave. When planned courses would lose
+   * their semester nothing changes unless `stage` is true, which moves them to the staging area in the same undoable step.
+   */
+  function changeTimeline(patch,{stage=false,label='Change timeline'}={}){
+    const wanted={...state.timeline,...patch},last=T.parseTerm(state.timeline.end);
+    // A summer that used to be the last semester stays when the plan grows past it.
+    if(last.season==='summer'&&T.parseTerm(wanted.end)?.order>last.order)wanted.summers=[...wanted.summers,last.id];
+    const start=T.parseTerm(wanted.start),end=T.parseTerm(wanted.end);
+    if(!start||!end||start.order>end.order)return{ok:false,reason:'Graduation must come after the starting semester.'};
+    const cut=recorded.map(T.parseTerm).find(t=>t.order<start.order||t.order>end.order||wanted.leaves.includes(t.id));
+    if(cut)return{ok:false,reason:`${cut.label} is on your academic record, so it has to stay in the plan.`};
+    const next=T.normalizeTimeline(wanted,defaultTimeline,recorded),open=new Set(T.timelineTerms(next,recorded).filter(t=>!t.leave).map(t=>t.id));
+    if(!T.timelineTerms(next,recorded).some(t=>!t.past&&!t.leave))return{ok:false,reason:'Keep at least one semester open for planning.'};
+    const lost=terms.filter(t=>!t.past&&!open.has(t.id)),lostSlots=effectiveSlots().filter(slot=>state.electives[slot.id]&&lost.some(t=>t.id===slot.term));
+    const displaced=[...lost.flatMap(t=>state.degree[t.id]||[]),...lostSlots.map(slot=>state.electives[slot.id])];
+    if(displaced.length&&!stage)return{ok:false,displaced,terms:lost.filter(t=>state.degree[t.id]?.length||lostSlots.some(slot=>slot.term===t.id)).map(t=>t.label)};
+    change(label,current=>{
+      lost.forEach(t=>{current.degree[t.id]=[]});lostSlots.forEach(slot=>{current.electives[slot.id]=null});
+      current.bucket=[...current.bucket,...displaced.filter(id=>!current.bucket.includes(id))];current.timeline=next;
+    });
+    return{ok:true,staged:displaced};
+  }
   function saveSchedule(name){const entry={id:crypto.randomUUID?.()||String(Date.now()),name:(name||`Spring 2027 · Plan ${state.saved.length+1}`).slice(0,80),term:'spring-2027',courses:[...state.planner],preferences:clone(state.preferences),savedAt:new Date().toISOString()};change('Saved schedule',()=>state.saved.unshift(entry));S.showToast(storageAvailable?'Schedule saved':'Saved for this session',storageAvailable?'Find it in Saved schedules.':'Browser storage is unavailable. Keep this tab open.');return entry}
-  const S=window.Syllo={catalog,terms,slots,completed,requiredIds,nextTerm:'spring-2027',historicalCredits:82,historicalTermCredits:{'fall-2024':16,'spring-2025':17,'fall-2025':16,'spring-2026':17,'fall-2026':16},state,eligible,recommendations:()=>requiredIds.filter(id=>eligible(id).ok),timeRange,days,conflicts,degreeAudit,sequenceIssues,moveDegree,change,undo,persist,emit,saveSchedule,escape,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn)},get canUndo(){return history.length>0},get undoLabel(){return history.at(-1)?.label||null},redo,get canRedo(){return future.length>0},get redoLabel(){return future.at(-1)?.label||null},programs,requirementGroups,maxTermCredits:MAX_TERM_CREDITS,termCredits,electiveReasons,locate,moveCourses,removeCourses,stageCourses,addProgram,get storageAvailable(){return storageAvailable},showToast:()=>{},openCourse:()=>{},navigate:()=>{}};
+  const S=window.Syllo={catalog,terms,slots,completed,requiredIds,nextTerm:'spring-2027',historicalCredits:82,historicalTermCredits,statuses,closedReason,changeTimeline,state,eligible,recommendations:()=>requiredIds.filter(id=>eligible(id).ok),timeRange,days,conflicts,degreeAudit,sequenceIssues,moveDegree,change,undo,persist,emit,saveSchedule,escape,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn)},get canUndo(){return history.length>0},get undoLabel(){return history.at(-1)?.label||null},redo,get canRedo(){return future.length>0},get redoLabel(){return future.at(-1)?.label||null},programs,requirementGroups,maxTermCredits:MAX_TERM_CREDITS,termCredits,electiveReasons,locate,moveCourses,removeCourses,stageCourses,addProgram,get storageAvailable(){return storageAvailable},showToast:()=>{},openCourse:()=>{},navigate:()=>{}};
   Object.defineProperty(S,'slots',{get:effectiveSlots});
 })();
